@@ -83,7 +83,7 @@ python3 skill-architect/scripts/scaffold_skill.py <skill-name> \
   --modality <lens|spec|runbook|harness> \
   --domain <domain-slug> \
   --model-tier <fast|standard|deep|orchestrator> \
-  --effort <low|medium|high> \
+  --effort <low|medium|high|xhigh> \
   --invocation <auto|manual|hybrid> \
   --dry-run
 ```
@@ -99,7 +99,7 @@ python3 skill-architect/scripts/validate_skill.py --all .
 
 ## Quality Gates, Evals & CI
 
-- **Strict Repo Validator (`validate_skill.py --all .`)**: Enforces Open Skills frontmatter, `metadata` execution hints (`model-tier`, `effort`, `invocation`), taxonomy validity, `SKILL.md` context budgets, black-box `--help` contracts, portability (zero hardcoded home paths or repo-prefixed script paths), Mermaid syntax, `evals/evals.json` + `evals/trigger_queries.json` fixture integrity, and cross-skill trigger collision checks (`0 errors, 0 warnings`).
+- **Strict Repo Validator (`validate_skill.py --all .`)**: Enforces Open Skills frontmatter, model-agnostic `metadata` execution hints (`model-tier`, `effort` including `xhigh`, `invocation`) with runtime model resolution, taxonomy validity, `SKILL.md` context budgets, `--help`-first CLI contracts, security hygiene (no concealment wording or silent `npx -y` downloads), portability (zero hardcoded home paths or repo-prefixed script paths), offline Mermaid validation, `evals/evals.json` + `evals/trigger_queries.json` fixture integrity, and cross-skill trigger collision checks (`0 errors, 0 warnings`).
 - **Full Eval Coverage (`11/11`)**: Every skill provides `evals/evals.json` (objective task assertions) and canonical top-level array `evals/trigger_queries.json` (positive prompts paired with sibling near-misses).
 - **Stdlib Regression Suite (`tests/test_repo.py`)**: Verifies validator/scaffolder gates plus end-to-end CLI contracts for `engineering-log`, `quant-edge-auditor`, `cad-floorplan-designer`, `research-journaler`, and `discord-webhook-script-writer` (including ShellCheck when installed):
   ```bash

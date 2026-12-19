@@ -26,7 +26,7 @@ An enterprise-grade quantitative auditing, statistical verification, and adversa
   - [Multiple Testing Corrections & Deflated Sharpe](references/multiple_testing_limits.md)
   - [Temporal Purging, Embargoing & As-Of Joins](references/temporal_purging.md)
   - [Quantitative Rationale & External Oracles](references/rationale-and-oracles.md)
-- **Bundled Automation Scripts** *(treat `scripts/` as black boxes: run `python3 scripts/<tool>.py --help` first to inspect flags rather than reading source)*:
+- **Bundled Automation Scripts** *(run `python3 scripts/<tool>.py --help` first for quick flag and usage lookup; inspect script source directly whenever auditing, verifying math, or debugging)*:
   - `python3 scripts/asof_leakage_verifier.py <dataset>`: Forensic bitemporal join, timestamp lookahead, and retroactive closing-odds validator.
   - `python3 scripts/brier_murphy_decomp.py <dataset>`: Decomposes Brier score into Reliability, Resolution, and Uncertainty.
   - `python3 scripts/devig_market.py <odds...>`: Shin (insider $z$ parameter), Power, Log-Odds, and Proportional market devigging.
@@ -46,7 +46,7 @@ flowchart TD
     S4 -.->|Optional| P3["human-readable"]
 ```
 
-- **Execution Tiers**: Delegate script-heavy numerical audits (Stages 1–3) to fast/standard workers and reserve deep reasoning for Stage 4 adversarial falsification, or run `scripts/run.py` end-to-end in a single turn.
+- **Execution Tiers**: Honor any user-specified model; otherwise resolve models at runtime from the harness tool schema (or `agy models` on Antigravity CLI when selecting a concrete CLI ID). Delegate script-heavy numerical stages (Stages 1–3) to the fastest available subagent tier (`flash` or fast-tier equivalent) and reserve a `deep`/`pro` tier (or `inherit` when already on a flagship/orchestrator model) for Stage 4 adversarial falsification—or run `scripts/run.py` end-to-end in a single turn.
 - **Optional Skill Reuse**: Pair Stage 4 with `competing-hypothesis` to pit genuine edge against data snooping/latency, and optionally apply `human-readable` to executive audit summaries.
 
 ---

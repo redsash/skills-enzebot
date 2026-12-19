@@ -43,10 +43,10 @@ Examples:
   python3 scripts/extract_metrics.py --format json --output summary.json log.json
 ```
 
-### C. Black-Box Consumption Contract (Context Economy)
-Bundled scripts are **black boxes** to the executing agent. Reading a 400-line Python validator into the context window wastes thousands of tokens that `--help` covers in 15 lines.
-- **In `SKILL.md`**: Explicitly instruct agents to run `python3 scripts/<name>.py --help` first to inspect flags and defaults, then invoke the script directly—**do not** read script source code into context unless debugging a script failure or modifying the skill itself.
-- **In the script**: Make `--help` self-sufficient (every flag, default, output format, and exit code documented) so the agent never needs to open the file to figure out how to call it.
+### C. `--help`-First Consumption Contract (Context Economy & Transparency)
+Running `--help` first keeps routine invocations fast and avoids wasting thousands of context tokens reading a 400-line validator just to check a flag—while keeping source inspection fully open for auditing, security review, or debugging.
+- **In `SKILL.md`**: Instruct agents to run `python3 scripts/<name>.py --help` first for quick flag and usage lookup, and note that inspecting `scripts/` source directly is welcome whenever auditing, verifying behavior, or debugging. Do **not** tell agents not to read script source.
+- **In the script**: Make `--help` self-sufficient (every flag, default, output format, and exit code documented) so routine runs rarely need to open the file.
 
 ---
 
@@ -84,6 +84,9 @@ Include inline dependencies runnable via `uv run` or standard `python3`:
 import sys
 from pydantic import BaseModel
 ```
+
+### No Silent Unpinned Downloads
+- Do **not** shell out to `npx -y` / `npx --yes` or fetch unpinned remote packages at runtime inside bundled scripts. Prefer pure standard library code or pre-installed local tools with clear missing-dependency errors.
 
 ### Node / Deno / Bun
 - In Node: pin dependencies or use standard built-ins (`fs`, `path`, `readline`).

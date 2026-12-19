@@ -25,8 +25,7 @@ metadata:
 
 - **References** *(read on demand)*: [Deep-Dive Guide](references/REFERENCE.md)
 - **Examples** *(read on demand)*: [Worked Example](examples/example.md)
-- **Bundled Scripts (Black-Box)**: Treat `scripts/` as black boxes—run `--help` first to inspect flags and execute directly rather than reading script source into context unless debugging or modifying the script.
-  - `python3 scripts/run.py --help`
+- **Bundled Scripts (`--help`-First CLI)**: Run `python3 scripts/run.py --help` first for quick flag and usage lookup; inspect `scripts/` source directly whenever auditing, verifying behavior, or debugging.
 
 ---
 
@@ -46,7 +45,7 @@ Follow **Plan → Use/Verify with Tools → Iterate**:
 1. **Inspect & Plan**: Gather concrete inputs/ground truth and determine whether existing constraints or edge cases apply.
    - *If [branch condition A]* → [take path A / consult `references/REFERENCE.md`].
    - *If [branch condition B]* → [stop and ask user / fall back to alternative].
-2. **Execute**: Invoke bundled black-box scripts or domain procedures:
+2. **Execute**: Invoke bundled CLI scripts or domain procedures:
    ```bash
    python3 scripts/run.py --dry-run --input "$INPUT_FILE"
    ```

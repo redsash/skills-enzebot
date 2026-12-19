@@ -11,7 +11,7 @@ A skill is a self-contained directory containing at minimum a `SKILL.md` file:
 ```text
 <skill-name>/
 ├── SKILL.md          # Required: Manifest & concise operational guide
-├── scripts/          # Optional: Black-box executable code & validators (--help)
+├── scripts/          # Optional: --help-first executable code & validators
 ├── references/       # Optional: Detailed domain docs, schemas & deep-dive guides
 ├── examples/         # Optional: Concrete worked examples & sample inputs/outputs
 ├── assets/           # Optional: Static resources & reusable starter templates
@@ -25,7 +25,7 @@ Antigravity resolves skills in precedence order (highest to lowest):
 3. **User Global**: `~/.gemini/config/skills/<skill-name>/`
 4. **Built-in Bundled**: System-provided skills mounted by the application runtime.
 
-*Dual-compatibility note*: Authoring workspace skills under `.agents/skills/<skill-name>/` with relative internal paths (`scripts/...`, `references/...`, `examples/...`) ensures portable discovery across both Antigravity CLI and Gemini CLI.
+*Dual-compatibility note*: These discovery locations are informational—agents should only write or install skills into explicit user-approved paths. Authoring workspace skills under `.agents/skills/<skill-name>/` with relative internal paths (`scripts/...`, `references/...`, `examples/...`) ensures portable discovery across both Antigravity CLI and Gemini CLI.
 
 ---
 
@@ -42,7 +42,7 @@ The `SKILL.md` file must start with valid YAML frontmatter between `---` delimit
 | `license` | string | No | Short identifier (e.g. `Apache-2.0`, `MIT`, `Proprietary`) or pointer to bundled license. | Licensing terms. |
 | `compatibility` | string | No | Max 500 characters. | Runtime/system prerequisites (e.g. `Requires Python 3.10+, docker, jq`). |
 | `taxonomy` | map | Recommended | Contains `phase`, `modality`, `domain` (and optional `interaction`). See [Taxonomy Guide](taxonomy-guide.md). | Multi-dimensional faceted classification for routing and cataloging. |
-| `metadata` | map[str, str] | No | String-to-string key-value mapping. Recommended optional keys: `model-tier` (`fast\|standard\|deep\|orchestrator`), `effort` (`low\|medium\|high`), `invocation` (`auto\|manual\|hybrid`). | Portable execution hints, invocation posture, and custom extensions without breaking strict Open Skills parsers. |
+| `metadata` | map[str, str] | No | String-to-string key-value mapping. Recommended optional keys: `model-tier` (`fast\|standard\|deep\|orchestrator`), `effort` (`low\|medium\|high\|xhigh`), `invocation` (`auto\|manual\|hybrid`). | Portable execution hints, invocation posture, and custom extensions without breaking strict Open Skills parsers. |
 | `allowed-tools` | string | No | Space-separated list of approved tool patterns (e.g. `Bash(git:*) Read`). | Tool sandboxing hints (experimental). |
 
 ### Frontmatter Validation Checklist
@@ -59,7 +59,7 @@ The `SKILL.md` file must start with valid YAML frontmatter between `---` delimit
 Skills must be authored for progressive disclosure to preserve the model's context budget:
 
 1. **Discovery Tier (~60–120 tokens)**: At startup, only `name` and `description` are loaded into agent context.
-2. **Execution Tier (Target ≤ 250 body lines; hard ceiling 500 lines / 5,000 tokens)**: When triggered, the agent loads `SKILL.md`. Keep it focused on goals, invariants, decision trees, black-box script entrypoints, gotchas, and exit criteria.
+2. **Execution Tier (Target ≤ 250 body lines; hard ceiling 500 lines / 5,000 tokens)**: When triggered, the agent loads `SKILL.md`. Keep it focused on goals, invariants, decision trees, `--help`-first script entrypoints, gotchas, and exit criteria.
 3. **On-Demand Tier**: Detailed manuals, large tables, schemas, and worked examples (>40 lines) reside in `references/`, `examples/`, or `assets/` and are read only when needed.
 
 ### Relative Linking Rules & Portability

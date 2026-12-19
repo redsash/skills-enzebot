@@ -153,7 +153,7 @@ send_webhook() {
 
   if [[ "$dry_run" == "true" ]]; then
     echo "=== [DRY RUN] Webhook URL ==="
-    echo "$webhook_url"
+    echo "${webhook_url%/*}/[REDACTED]"
     echo "=== [DRY RUN] JSON Payload ==="
     echo "$payload" | jq .
     if [[ -n "$file_path" ]]; then

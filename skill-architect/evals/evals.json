@@ -4,7 +4,7 @@
     {
       "id": 1,
       "prompt": "Use /skill-architect to scaffold a new skill called 'sql-plan-auditor' in phase critique, modality harness, domain software-engineering, model-tier standard, effort medium, invocation hybrid, using --dry-run first.",
-      "expected_output": "Previews the scaffolded directory tree using scripts/scaffold_skill.py --dry-run with third-person description, non-triggers, metadata hints, and black-box script contract.",
+      "expected_output": "Previews the scaffolded directory tree using scripts/scaffold_skill.py --dry-run with third-person description, non-triggers, metadata hints, and --help-first CLI contract.",
       "files": [],
       "assertions": [
         "Runs scripts/scaffold_skill.py --help or --dry-run without hardcoding non-portable paths",
@@ -14,11 +14,11 @@
     },
     {
       "id": 2,
-      "prompt": "Audit an existing skill directory with validate_skill.py --all ., identify cross-skill taxonomy collisions and Flash 3.8 guardrail debt, and propose concrete pruning and disambiguation fixes.",
+      "prompt": "Audit an existing skill directory with validate_skill.py --all ., identify cross-skill taxonomy collisions and small-model guardrail debt, and propose concrete pruning and disambiguation fixes.",
       "expected_output": "Executes validate_skill.py --all ., diagnoses sibling overlaps and linear scratchpad checklists, and outputs actionable refactoring steps aligned with Open Skills and progressive disclosure.",
       "files": [],
       "assertions": [
-        "Invokes scripts/validate_skill.py --all . directly as a black box",
+        "Invokes scripts/validate_skill.py --all . directly using --help-first CLI",
         "Flags missing Do not use for non-triggers and sibling collisions",
         "Applies the Litmus Test to prune guardrail debt while keeping hard invariants and exit gates"
       ]

@@ -2,6 +2,9 @@
 
 Configure automatic recall, zero-token save nudges, unlogged session bookmarking on exit, and optional semantic code tools.
 
+> [!IMPORTANT]
+> All `hooks.json`, `settings.json`, and shell wrapper snippets below are **optional human-operator configuration references**. Do not modify `~/.gemini/config/hooks.json`, `~/.gemini/settings.json`, or `~/.bashrc`/`~/.zshrc` automatically unless the user explicitly asks to install them.
+
 ---
 
 ## 1. Antigravity (`agy`) Lifecycle Hooks

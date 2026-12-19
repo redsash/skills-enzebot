@@ -22,7 +22,7 @@ Interactively design, parameterize, and generate production-ready Bash scripts t
 
 ## Bundled Tools & References
 
-- **Supporting Scripts** *(treat `scripts/` as a black box: run `python3 scripts/validate_script.py --help` first to inspect flags rather than reading source)*:
+- **Supporting Scripts** *(run `python3 scripts/validate_script.py --help` first for quick flag lookup; inspect script source directly whenever auditing or debugging)*:
   - `python3 scripts/validate_script.py <script.sh>`: Runs static analysis, ShellCheck linting, dry-run execution, and Discord webhook payload JSON schema validation.
   - `python3 scripts/validate_script.py <script.sh> --sample-args "--title Test --status success"`: Tests dry-run execution with sample arguments.
   - `python3 scripts/validate_script.py <script.sh> --json`: Emits validation diagnostics in structured JSON.
@@ -44,7 +44,7 @@ Interactively design, parameterize, and generate production-ready Bash scripts t
 2. **Safe JSON Construction via `jq`**: Never use raw bash string interpolation to construct JSON. Dynamic strings with quotes, newlines, or backslashes break naive string concatenation. Use `jq -n --arg ... --argjson ...` to guarantee valid, injection-safe JSON.
 3. **ShellCheck Cleanliness**: Every generated script must pass `shellcheck -s bash` with zero errors and zero warnings.
 4. **Resilient HTTP & Rate Limits**: Discord returns `204 No Content` on success. Capture HTTP status codes via `curl -sS -w "%{http_code}"` and implement backoff handling for `429 Too Many Requests` (respecting `retry_after`) and `5xx` server errors.
-5. **Preview via Dry Run**: Every generated script must provide `--dry-run` to output the formatted JSON payload and webhook destination without sending network requests.
+5. **Preview via Dry Run (Token-Redacted)**: Every generated script must provide `--dry-run` to output the formatted JSON payload and a **token-redacted** webhook target (e.g., `${webhook_url%/*}/[REDACTED]`), never echoing raw webhook tokens to stdout.
 
 ---
 
@@ -99,7 +99,7 @@ Select the closest starting pattern from [Production Script Templates Catalog](r
 
 ### Step 4: ShellCheck & Payload Validation Loop
 
-Before presenting the generated script to the user, execute the validation script:
+Before presenting the generated script to the user, execute the validation script (it runs `--dry-run` inside a scrubbed environment with a synthetic mock webhook URL and redacts webhook tokens in captured output; only execute it on newly generated or trusted scripts):
 
 ```bash
 # Save script to target path (e.g., ./send-discord-alert.sh)

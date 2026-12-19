@@ -20,7 +20,7 @@ Guidelines for generating clean, spec-compliant Mermaid diagrams that render rel
   - For directed thick arrows: use `==>` (one-way only)
 
 ### Pitfall 3: Trailing Semicolons
-- **Problem**: Semicolons on `classDef` or styling lines (e.g., `classDef public fill:#eee,stroke:#333;`) cause strict parsers like `@probelabs/maid` to fail with `Redundant input, expecting EOF but found: ;`.
+- **Problem**: Semicolons on `classDef` or styling lines (e.g., `classDef public fill:#eee,stroke:#333;`) cause strict Mermaid parsers to fail with syntax errors.
 - **Solution**: Omit the trailing semicolon:
   - ❌ `classDef public fill:#eee,stroke:#333;`
   - ✅ `classDef public fill:#eee,stroke:#333`
@@ -50,10 +50,10 @@ Always begin the Mermaid fence with a recognized diagram keyword on the first li
 
 ## 3. Bundled Linting & Auto-Fix Utilities
 
-`skill-architect` provides two layers of syntax enforcement:
+`skill-architect` enforces Mermaid syntax offline with zero network downloads:
 
-### 1. `lint_mermaid.py`
-Standalone CLI that scans Markdown files or `.mmd` files:
+### 1. `lint_mermaid.py` (Offline Pure-Python Linter)
+Standalone stdlib CLI (no subprocess calls, no external package downloads) that scans Markdown files or `.mmd` files for diagram headers, trailing semicolons, invalid arrows, bare quotes in edge labels, unquoted parentheses in node labels, mismatched shape delimiters, and unbalanced `subgraph`/`end` blocks:
 ```bash
 # Validate diagrams
 python3 scripts/lint_mermaid.py <path-to-file-or-dir>
@@ -62,12 +62,7 @@ python3 scripts/lint_mermaid.py <path-to-file-or-dir>
 python3 scripts/lint_mermaid.py <path-to-file-or-dir> --fix
 ```
 
-### 2. Modern CLI Validator (`@probelabs/maid`)
-When Node/npx is available, `lint_mermaid.py` delegates to `@probelabs/maid`:
-```bash
-npx -y @probelabs/maid <markdown-file>
-```
-`maid` is a fast parser specifically tuned for AI-generated Mermaid code blocks, identifying unclosed quotes, broken arrows, and malformed styling within milliseconds without spinning up a headless browser.
+*(Optional human-run check: if you already have a Mermaid parser CLI installed locally, you can run it separately after offline linting.)*
 
-### 3. Integrated in `validate_skill.py`
-Whenever `python3 scripts/validate_skill.py <skill-dir>` runs, all Mermaid diagrams across `SKILL.md` and `references/` are automatically validated. Any syntax defect blocks validation until resolved.
+### 2. Integrated in `validate_skill.py`
+Whenever `python3 scripts/validate_skill.py <skill-dir>` runs, all Mermaid diagrams across `SKILL.md`, `references/`, and `examples/` are automatically validated offline. Any syntax defect blocks validation until resolved.

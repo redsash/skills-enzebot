@@ -42,26 +42,35 @@ Separate **how a skill triggers** (`metadata.invocation`) from **how it behaves 
 
 ---
 
-## 3. Model & Effort Tier Guidance (`metadata.model-tier`, `metadata.effort`)
+## 3. Model & Effort Tier Guidance & Runtime Model Resolution
 
 Record capability-based hints—not brittle model version strings—inside the Open Skills standard `metadata` map so manifests stay valid across Antigravity CLI, Gemini CLI, and future model generations:
 
 ```yaml
 metadata:
   model-tier: "standard"   # fast | standard | deep | orchestrator
-  effort: "medium"         # low | medium | high
+  effort: "medium"         # low | medium | high | xhigh
   invocation: "auto"       # auto | manual | hybrid
 ```
 
-### Capability Tier Mapping (Current Roster)
+### Runtime Model Resolution Order
 
-| `model-tier` | Typical `effort` | Current Model Calibration | Ideal Skill Profile |
+When a skill recommends a model tier or delegates work to subagents/CLI invocations, resolve the concrete model at runtime rather than hardcoding model IDs:
+
+1. **Explicit User Instruction**: Always honor any model or effort level named by the user.
+2. **Zero-Cost Harness Introspection (0ms)**: Check portable subagent aliases (`inherit`, `flash_lite`, `flash`, `pro`) and concrete models already exposed in the active runtime's tool schema (or `swarm(action="models")` inside an active `/swarm`). Default to `inherit` unless delegating a clearly lighter or heavier stage.
+3. **On-Demand CLI Discovery**: When launching a headless CLI run or recording/selecting a concrete account-available model ID, run the host CLI's discovery command if installed (e.g., `agy models` on Antigravity CLI) rather than guessing static model names, and pick the strongest available model matching the skill's `model-tier` + `effort`.
+4. **Graceful Fallback**: If the harness does not expose model selection, proceed on the active session model and rely on deterministic scripts and verification gates.
+
+### Capability Tier Profiles
+
+| `model-tier` | Typical `effort` | Capability Profile | Ideal Skill Profile |
 | :--- | :--- | :--- | :--- |
-| **`fast`** | `low`–`medium` | Gemini 4 Hydrogen, Gemini 4 Carbon, Gemini 3.8 Flash | Scripted capture, deterministic harness runners, linting, single-pass prose cleanup (e.g., `human-readable`, `research-journaler`, scripted `engineering-log`). |
-| **`standard`** | `medium` | Gemini 4 Neon (Medium), Claude 5.5 (Standard) | Standard multi-step authoring, refactoring, CLI script generation, structured reviews (`discord-webhook-script-writer`). |
-| **`deep`** | `high` | Gemini 4 Neon (High), Claude 5.5 (High) | Multi-step build-and-verify, adversarial critique, high-stakes deliberation, complex invariant satisfaction (`skill-architect`, `competing-hypothesis`, `perspectives`, `cad-floorplan-designer`). |
-| **`orchestrator`** | `high` | Orchestrator, or Neon High + subagents / `/swarm` | Multi-stage pipelines with parallel research/audit fan-out and synthesis (`deeply-investigate`, multi-stage `quant-edge-auditor`). |
+| **`fast`** | `low`–`medium` | Low-latency, high-throughput tier (`flash_lite` / `flash` or equivalent) | Scripted capture, deterministic harness runners, linting, single-pass prose cleanup (e.g., `human-readable`, `research-journaler`, scripted `engineering-log`). |
+| **`standard`** | `medium` | Balanced coding and synthesis tier | Standard multi-step authoring, refactoring, CLI script generation, structured reviews (`discord-webhook-script-writer`). |
+| **`deep`** | `high`–`xhigh` | Flagship deep-reasoning tier (`pro` or flagship runtime model) | Multi-step build-and-verify, adversarial critique, high-stakes deliberation, complex invariant satisfaction (`skill-architect`, `competing-hypothesis`, `perspectives`, `cad-floorplan-designer`). |
+| **`orchestrator`** | `high` | Planner + executor pairing, or flagship model + subagents / `/swarm` | Multi-stage pipelines with parallel research/audit fan-out and synthesis (`deeply-investigate`, multi-stage `quant-edge-auditor`). |
 
-### Dual-Harness Calibration (Antigravity + Gemini CLI Flash 3.8)
-- Skills targeting `fast` or shared with **Gemini CLI (Flash 3.8)** must lean hardest on **deterministic scripts in `scripts/`**, **concrete output schemas**, and **hard exit criteria** so smaller models never improvise fragile shell pipelines or skip verification.
+### Multi-Tier Harness Calibration (Fast vs. Frontier Models)
+- Skills targeting `fast` or shared across lightweight model runtimes must lean hardest on **deterministic scripts in `scripts/`**, **concrete output schemas**, and **hard exit criteria** so smaller models never improvise fragile shell pipelines or skip verification.
 - Skills targeting `deep` or `orchestrator` should avoid verbose step-by-step reasoning scripts that constrain strong models; invest context budget in **non-obvious invariants, edge-case gotchas, and falsifiable verification gates**.

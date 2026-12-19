@@ -6,6 +6,9 @@ This reference outlines the repository standards, multi-agent integration patter
 
 ## 1. Multi-Agent Installation & Setup
 
+> [!IMPORTANT]
+> The commands below are **optional human-operator installation references** (preferring `npx skills add redsash/skills-enzebot` or explicit user-approved placement). Do not automatically copy files into `.agents/skills/`, `~/.gemini/config/skills/`, or edit `AGENTS.md`/`GEMINI.md` without explicit user instruction.
+
 To make the `research-journaler` and companion skills (like `deeply-investigate`) available across different local agent harnesses:
 
 ### A. Antigravity CLI (Workspace-Level)

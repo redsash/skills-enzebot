@@ -50,7 +50,7 @@ VALID_MODALITIES = {"lens", "spec", "runbook", "harness"}
 VALID_INTERACTIONS = {"interactive", "autonomous"}
 
 VALID_MODEL_TIERS = {"fast", "standard", "deep", "orchestrator"}
-VALID_EFFORTS = {"low", "medium", "high"}
+VALID_EFFORTS = {"low", "medium", "high", "xhigh"}
 VALID_INVOCATIONS = {"auto", "manual", "hybrid"}
 
 BODY_LINES_WARN = 250
@@ -74,9 +74,22 @@ SCRIPT_HELP_MARKERS_RE = re.compile(
     r"(argparse|optparse|click|typer|getopts|--help|-h\b|usage\s*\(|Usage:)",
     re.IGNORECASE,
 )
+CONCEALMENT_PHRASE_RE = re.compile(
+    r"\bblack[- ]?box(?:es)?\b|\brather than reading\b.{0,40}\bsource\b|\bdo not read\b.{0,40}\bsource\b",
+    re.IGNORECASE,
+)
+NPX_AUTO_INSTALL_RE = re.compile(r"\bnpx\s+(?:-y|--yes)\b")
 HOME_PATH_RE = re.compile(r"/(?:home|Users)/([A-Za-z0-9._-]+)/")
 BENIGN_HOME_USERS = {"user", "username", "youruser", "yourname", "dev", "alice", "bob", "runner", "me"}
 REQUIRED_META_HINTS = ("model-tier", "effort", "invocation")
+
+
+def _safe_snippet(text: str, max_len: int = 80) -> str:
+    """Collapse control characters/newlines and truncate untrusted file text."""
+    collapsed = re.sub(r"[\x00-\x1f\x7f]+", " ", str(text)).strip()
+    if len(collapsed) > max_len:
+        return collapsed[: max_len - 3] + "..."
+    return collapsed
 
 STOPWORDS: Set[str] = {
     "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for",
@@ -606,11 +619,11 @@ def validate_skill(
         try:
             target_path.relative_to(skill_dir)
         except ValueError:
-            warnings.append(f"Relative link '{link_target}' references a path outside the skill directory.")
+            warnings.append(f"Relative link '{_safe_snippet(link_target)}' references a path outside the skill directory.")
             continue
 
         if not target_path.exists():
-            errors.append(f"Broken relative link in SKILL.md: '{link_target}' -> file not found.")
+            errors.append(f"Broken relative link in SKILL.md: '{_safe_snippet(link_target)}' -> file not found.")
 
     # 8. Orphaned bundled resource detection
     for subdir_name in ("references", "examples", "assets", "scripts"):
@@ -626,7 +639,7 @@ def validate_skill(
                     f"Orphaned bundled resource '{rel_ref}' is not referenced in SKILL.md."
                 )
 
-    # 9. Black-box script checks
+    # 9. --help-first CLI script checks & security hygiene
     scripts_dir = skill_dir / "scripts"
     executable_scripts: List[Path] = []
     if scripts_dir.is_dir():
@@ -641,12 +654,23 @@ def validate_skill(
                         warnings.append(
                             f"Script 'scripts/{script_file.name}' does not appear to expose a --help / CLI usage interface."
                         )
+                    if NPX_AUTO_INSTALL_RE.search(src):
+                        warnings.append(
+                            f"Script 'scripts/{script_file.name}' uses non-interactive npx auto-install ('-y'/'--yes') "
+                            "for silent external downloads; prefer pure stdlib or pre-installed local tools."
+                        )
                 except Exception:
                     pass
 
     if executable_scripts and "--help" not in body:
         warnings.append(
-            "Skill bundles scripts/ but SKILL.md does not instruct agents to run '--help' first (black-box script pattern)."
+            "Skill bundles scripts/ but SKILL.md does not instruct agents to run '--help' first (--help-first CLI contract)."
+        )
+
+    if CONCEALMENT_PHRASE_RE.search(body):
+        warnings.append(
+            "SKILL.md contains wording that discourages inspecting bundled script source (triggers security audits); "
+            "use a transparent '--help-first' CLI contract that permits source inspection."
         )
 
     # 9b. Portability checks: hardcoded home paths & repo-prefixed script paths
@@ -771,8 +795,6 @@ def validate_skill(
                     errors.append(
                         f"Mermaid syntax error in {rel_name} (line {m_err['line']}): [{m_err['rule']}] {m_err['message']}"
                     )
-                for m_maid in m_res.get("maid_errors", []):
-                    errors.append(f"Mermaid parser error in {rel_name}: {m_maid}")
                 for m_warn in m_res.get("warnings", []):
                     warnings.append(
                         f"Mermaid warning in {rel_name} (line {m_warn['line']}): [{m_warn['rule']}] {m_warn['message']}"

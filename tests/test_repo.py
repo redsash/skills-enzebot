@@ -69,11 +69,14 @@ class TestRepoSkillsValidation(unittest.TestCase):
                 "  phase: [critique]\n"
                 "  modality: [harness]\n"
                 "  domain: [software-engineering]\n"
-                "---\n\n# Bad Skill\nRun `python3 test-bad-skill/scripts/run.py --help`.\n",
+                "---\n\n# Bad Skill\nTreat scripts as black boxes rather than reading source.\nRun `python3 test-bad-skill/scripts/run.py --help`.\n",
                 encoding="utf-8",
             )
             script_p = bad / "scripts" / "run.py"
-            script_p.write_text("#!/usr/bin/env python3\nimport argparse\nP = '/home/realperson/foo'\n", encoding="utf-8")
+            script_p.write_text(
+                "#!/usr/bin/env python3\nimport argparse\nP = '/home/realperson/foo'\nCMD = 'npx -y foo'\n",
+                encoding="utf-8",
+            )
             script_p.chmod(0o755)
             (bad / "evals" / "evals.json").write_text(
                 json.dumps({"skill_name": "test-bad-skill", "evals": [{"id": 1, "prompt": "Test", "files": ["evals/files/missing.csv"], "assertions": ["Pass"]}]}),
@@ -93,6 +96,8 @@ class TestRepoSkillsValidation(unittest.TestCase):
             self.assertIn("Missing 'metadata'", warns)
             self.assertIn("Repo-prefixed script path", warns)
             self.assertIn("top-level JSON array", warns)
+            self.assertIn("discourages inspecting bundled script source", warns)
+            self.assertIn("npx auto-install", warns)
 
 
 class TestEngineeringLog(unittest.TestCase):
@@ -344,6 +349,51 @@ class TestDiscordWebhookValidator(unittest.TestCase):
             if res["shellcheck"]["tool_available"]:
                 self.assertEqual(proc.returncode, 0, proc.stdout)
                 self.assertTrue(res["overall_passed"])
+
+
+    def test_dry_run_scrubs_real_webhook_env_and_redacts_output(self):
+        examples_dir = REPO_ROOT / "discord-webhook-script-writer" / "examples"
+        sample_args_map = {
+            "ci-cd-deploy-notify.md": "--status success",
+            "cron-backup-notify.md": "--name pg --status success",
+            "cron-server-monitor.md": None,
+            "file-uploader-notify.md": "--file {dummy}",
+            "generic-embed-alert.md": "--title Test --message Hello",
+        }
+        secret = "SUPER_SECRET_TOKEN_123"
+        env = os.environ.copy()
+        env["DISCORD_WEBHOOK_URL"] = f"https://discord.com/api/webhooks/999999999/{secret}"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dummy = Path(tmp) / "dummy.log"
+            dummy.write_text("ok\n", encoding="utf-8")
+            for ex_name, raw_args in sample_args_map.items():
+                md = (examples_dir / ex_name).read_text(encoding="utf-8")
+                match = re.search(r"```bash\n(.*?)\n```", md, re.S)
+                self.assertIsNotNone(match, ex_name)
+                sh_src = match.group(1) + "\n"
+                self.assertIn("[REDACTED]", sh_src, ex_name)
+                sh_path = Path(tmp) / (Path(ex_name).stem + ".sh")
+                sh_path.write_text(sh_src, encoding="utf-8")
+
+                args = [sys.executable, str(REPO_ROOT / "discord-webhook-script-writer/scripts/validate_script.py"), str(sh_path), "--json"]
+                if raw_args:
+                    args += ["--sample-args", raw_args.format(dummy=dummy)]
+                proc = subprocess.run(args, cwd=str(REPO_ROOT), text=True, capture_output=True, env=env)
+                self.assertNotIn(secret, proc.stdout, ex_name)
+                self.assertNotIn(secret, proc.stderr, ex_name)
+
+                res = json.loads(proc.stdout)
+                self.assertTrue(res["structure"]["passed"], ex_name)
+                if res["shellcheck"]["tool_available"]:
+                    self.assertTrue(res["shellcheck"]["passed"], f"{ex_name}: {res['shellcheck']}")
+                if raw_args is not None:
+                    self.assertEqual(res["dry_run"]["returncode"], 0, f"{ex_name}: {proc.stdout}")
+                    self.assertTrue(res["dry_run"]["schema_validation"]["valid"], ex_name)
+                    self.assertIn("[REDACTED]", res["dry_run"]["stdout"], ex_name)
+                    self.assertNotIn("mock-token-for-dry-run", res["dry_run"]["stdout"], ex_name)
+                    if res["shellcheck"]["tool_available"]:
+                        self.assertEqual(proc.returncode, 0, f"{ex_name}: {proc.stdout}")
 
 
 class TestCadFloorplanDesigner(unittest.TestCase):

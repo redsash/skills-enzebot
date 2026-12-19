@@ -56,7 +56,7 @@ Exact layout:
 
 ## 3. Canonical `write` Payload (`schema_version: 1`)
 
-Pass via `--input payload.json` or stdin (`--input -`). When `--cwd PATH` is passed to `write` (recommended), `git`, `code_semantics`, and `actor` defaults are auto-harvested if omitted—only supply epistemic deltas, telemetry, context tags, and graph links:
+Pass via `--input payload.json` or stdin (`--input -`). When `--cwd PATH` is passed to `write` (recommended), `git`, `code_semantics`, and `actor` defaults are auto-harvested if omitted—only supply epistemic deltas, telemetry, context tags, and graph links. Populate `actor.model` with the actual active runtime model ID (from session context or `agy models` on Antigravity CLI):
 
 ```json
 {
@@ -72,8 +72,8 @@ Pass via `--input payload.json` or stdin (`--input -`). When `--cwd PATH` is pas
   "verification": "automated-test",
   "actor": {
     "harness": "agy",
-    "model": "gemini-4-neon",
-    "models_used": ["gemini-4-hydrogen", "gemini-4-neon"],
+    "model": "example-deep-model",
+    "models_used": ["example-fast-model", "example-deep-model"],
     "skills_used": ["competing-hypothesis"],
     "conversation_id": "72477760-2f9e-44fa-abf6-11c4bce0be93"
   },

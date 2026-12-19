@@ -148,7 +148,7 @@ main() {
 
   if [[ "$dry_run" == "true" ]]; then
     echo "=== [DRY RUN] Webhook URL ==="
-    echo "$webhook_url"
+    echo "${webhook_url%/*}/[REDACTED]"
     echo "=== [DRY RUN] Target File ==="
     echo "$file_path ($file_size)"
     echo "=== [DRY RUN] JSON Payload ==="

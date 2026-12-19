@@ -2,28 +2,25 @@
 """
 lint_mermaid.py
 
-Lints and validates Mermaid diagram syntax in Markdown files and .mmd documents.
-Combines an external modern CLI linter (npx @probelabs/maid) when available
-with a robust built-in deterministic Python AST/rule-based validator.
+Lints and validates Mermaid diagram syntax in Markdown files and .mmd documents
+using a pure-Python offline stdlib rule-based validator (zero subprocess calls
+and zero external network downloads).
 
 Common failure modes caught:
 - Bare double quotes (e.g., inch marks `48"` or unescaped quotes inside `|...|` edge labels).
 - Non-standard arrow tokens (e.g., `<==>`).
-- Deprecated trailing semicolons on `classDef` or node statements.
+- Deprecated trailing semicolons on `classDef` or `style` statements.
 - Mismatched shape brackets/enclosures (e.g., `([`, `[(`, `[[`, `{{`).
+- Unbalanced `subgraph` / `end` blocks in `graph`/`flowchart` diagrams.
 - Missing or malformed diagram header (e.g., `graph TD`, `sequenceDiagram`).
-- HTML tags in labels without quotes.
 """
 
 import argparse
 import json
-import os
 import re
-import shutil
-import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 
 MERMAID_FENCE_PATTERN = re.compile(
@@ -82,28 +79,12 @@ def extract_mermaid_blocks(content: str) -> List[Tuple[int, str]]:
     return blocks
 
 
-def lint_with_maid(file_path: Path) -> Optional[Tuple[bool, List[str]]]:
-    """
-    Attempt to run `@probelabs/maid` via npx.
-    Returns (is_valid, messages) if maid is runnable, or None if unavailable.
-    """
-    if not shutil.which("npx"):
-        return None
-
-    try:
-        proc = subprocess.run(
-            ["npx", "-y", "@probelabs/maid", str(file_path)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=10,
-        )
-        output = (proc.stdout + "\n" + proc.stderr).strip()
-        is_valid = proc.returncode == 0
-        messages = [line for line in output.splitlines() if line and not line.startswith("npm notice")]
-        return is_valid, messages
-    except Exception:
-        return None
+def _safe_snippet(text: str, max_len: int = 60) -> str:
+    """Collapse control characters/newlines and truncate untrusted file text."""
+    collapsed = re.sub(r"[\x00-\x1f\x7f]+", " ", text).strip()
+    if len(collapsed) > max_len:
+        return collapsed[: max_len - 3] + "..."
+    return collapsed
 
 
 def lint_diagram_rules(block: str, start_line: int) -> Tuple[List[Dict[str, Any]], str]:
@@ -148,9 +129,13 @@ def lint_diagram_rules(block: str, start_line: int) -> Tuple[List[Dict[str, Any]
         issues.append({
             "line": first_line_no,
             "rule": "INVALID_DIAGRAM_TYPE",
-            "message": f"Unknown or unsupported Mermaid diagram type '{header_word}'. Expected one of: {', '.join(VALID_DIAGRAM_HEADERS[:7])}...",
+            "message": f"Unknown or unsupported Mermaid diagram type '{_safe_snippet(header_word)}'. Expected one of: {', '.join(VALID_DIAGRAM_HEADERS[:7])}...",
             "severity": "ERROR",
         })
+
+    is_flowchart = header_word in ("graph", "flowchart")
+    subgraph_depth = 0
+    last_subgraph_line = start_line
 
     # Line-by-line linting
     for idx, raw_line in enumerate(lines):
@@ -167,7 +152,7 @@ def lint_diagram_rules(block: str, start_line: int) -> Tuple[List[Dict[str, Any]
             issues.append({
                 "line": current_lineno,
                 "rule": "TRAILING_SEMICOLON",
-                "message": f"Trailing semicolon on '{stripped[:30]}...' can break strict Mermaid parsers.",
+                "message": f"Trailing semicolon on '{_safe_snippet(stripped, 30)}' can break strict Mermaid parsers.",
                 "severity": "ERROR",
                 "fixable": True,
             })
@@ -193,7 +178,7 @@ def lint_diagram_rules(block: str, start_line: int) -> Tuple[List[Dict[str, Any]
                 issues.append({
                     "line": current_lineno,
                     "rule": "BARE_QUOTE_IN_EDGE_LABEL",
-                    "message": f"Unescaped double quote inside edge label '|{pipe_content}|'. Use '-in', 'in', or '#quot;' instead of bare '\"'.",
+                    "message": f"Unescaped double quote inside edge label '|{_safe_snippet(pipe_content)}|'. Use '-in', 'in', or '#quot;' instead of bare '\"'.",
                     "severity": "ERROR",
                     "fixable": True,
                 })
@@ -211,7 +196,7 @@ def lint_diagram_rules(block: str, start_line: int) -> Tuple[List[Dict[str, Any]
             issues.append({
                 "line": current_lineno,
                 "rule": "UNQUOTED_SPECIAL_CHARS",
-                "message": f"Node '{node_id}' label contains parentheses without quotes: '[{label}]'. Wrap label in quotes: '[\"{label}\"]'.",
+                "message": f"Node '{_safe_snippet(node_id)}' label contains parentheses without quotes: '[{_safe_snippet(label)}]'. Wrap label in quotes: '[\"{_safe_snippet(label)}\"]'.",
                 "severity": "WARN",
                 "fixable": True,
             })
@@ -228,7 +213,31 @@ def lint_diagram_rules(block: str, start_line: int) -> Tuple[List[Dict[str, Any]
                     "severity": "ERROR",
                 })
 
+        # 7. Track standalone subgraph / end balance in graph/flowchart diagrams
+        if is_flowchart:
+            if re.match(r"^subgraph(?:\s+.*)?$", stripped):
+                subgraph_depth += 1
+                last_subgraph_line = current_lineno
+            elif stripped == "end":
+                subgraph_depth -= 1
+                if subgraph_depth < 0:
+                    issues.append({
+                        "line": current_lineno,
+                        "rule": "UNBALANCED_SUBGRAPH",
+                        "message": "Unexpected 'end' statement without a matching 'subgraph'.",
+                        "severity": "ERROR",
+                    })
+                    subgraph_depth = 0
+
         fixed_lines.append(line)
+
+    if is_flowchart and subgraph_depth > 0:
+        issues.append({
+            "line": last_subgraph_line,
+            "rule": "UNBALANCED_SUBGRAPH",
+            "message": f"Unclosed 'subgraph' block ({subgraph_depth} missing 'end' statement(s)).",
+            "severity": "ERROR",
+        })
 
     result_text = "\n".join(fixed_lines)
     if block.endswith("\n"):
@@ -270,19 +279,11 @@ def lint_markdown_file(file_path: Path, apply_fix: bool = False) -> Dict[str, An
             issues, _ = lint_diagram_rules(block_content, start_line)
             all_issues.extend(issues)
 
-    # Validate with maid (post-fix if fix was applied)
-    maid_result = lint_with_maid(file_path)
-    maid_errors = []
-    if maid_result is not None:
-        maid_valid, maid_msgs = maid_result
-        if not maid_valid:
-            maid_errors = maid_msgs
-
     # Deduplicate issues
     errors = [i for i in all_issues if i["severity"] == "ERROR"]
     warnings = [i for i in all_issues if i["severity"] == "WARN"]
 
-    is_valid = len(errors) == 0 and len(maid_errors) == 0
+    is_valid = len(errors) == 0
 
     return {
         "file": str(file_path),
@@ -290,7 +291,6 @@ def lint_markdown_file(file_path: Path, apply_fix: bool = False) -> Dict[str, An
         "valid": is_valid,
         "errors": errors,
         "warnings": warnings,
-        "maid_errors": maid_errors,
         "fixed": apply_fix and has_fixes,
     }
 
@@ -354,10 +354,6 @@ def main():
         if r["errors"]:
             for err in r["errors"]:
                 print(f"  ❌ Line {err['line']}: [{err['rule']}] {err['message']}")
-
-        if r["maid_errors"]:
-            for m in r["maid_errors"]:
-                print(f"  ❌ [Maid Linter] {m}")
 
         if r["warnings"]:
             for warn in r["warnings"]:

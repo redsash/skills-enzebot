@@ -423,7 +423,7 @@ def main():
             "Examples:\n"
             "  python3 scripts/log_research.py init-repo --dry-run\n"
             "  python3 scripts/log_research.py new-entry --topic ebpf-tracing --category software-engineering\n"
-            "  python3 scripts/log_research.py add-prompt --topic ebpf-tracing --prompt \"Trace kprobes\" --model gemini-4-hydrogen"
+            "  python3 scripts/log_research.py add-prompt --topic ebpf-tracing --prompt \"Trace kprobes\" --model <active-model-id>"
         ),
     )
     subparsers = parser.add_subparsers(dest="command", required=True)

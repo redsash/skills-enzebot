@@ -10,7 +10,7 @@
     "notes": "Creating a new skill"
   },
   {
-    "query": "Refactor this bloated 400-line SKILL.md for progressive disclosure and prune Flash 3.8 guardrail debt.",
+    "query": "Refactor this bloated 400-line SKILL.md for progressive disclosure and prune small-model guardrail debt.",
     "should_trigger": true,
     "notes": "Auditing/refactoring an existing SKILL.md"
   },
@@ -20,9 +20,9 @@
     "notes": "Cross-skill trigger collision check"
   },
   {
-    "query": "Engineer a black-box validation script in scripts/ for my skill following --help and stdout/stderr segregation.",
+    "query": "Engineer a --help-first validation script in scripts/ for my skill following stdout/stderr segregation.",
     "should_trigger": true,
-    "notes": "Engineering black-box skill scripts"
+    "notes": "Engineering --help-first CLI skill scripts"
   },
   {
     "query": "Design trigger_queries.json and evals.json benchmarks for my existing agent skill.",

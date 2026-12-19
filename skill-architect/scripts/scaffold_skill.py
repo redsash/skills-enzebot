@@ -13,9 +13,9 @@ Options:
     --domain SLUG              Domain vertical slug (default: software-engineering)
     --interaction MODE         Execution dialogue mode (interactive|autonomous)
     --model-tier TIER          Recommended model capability tier (fast|standard|deep|orchestrator)
-    --effort LEVEL             Recommended reasoning effort (low|medium|high)
+    --effort LEVEL             Recommended reasoning effort (low|medium|high|xhigh)
     --invocation MODE          Triggering posture (auto|manual|hybrid)
-    --with-scripts             Create scripts/ directory with black-box starter run.py
+    --with-scripts             Create scripts/ directory with --help-first starter run.py
     --with-references          Create references/ directory with starter REFERENCE.md
     --with-examples            Create examples/ directory with starter example.md
     --with-evals               Create evals/ directory with evals.json template
@@ -71,8 +71,8 @@ def build_skill_files(
         resource_lines.append("- **Examples** *(read on demand)*: [Worked Example](examples/example.md)")
     if with_scripts:
         resource_lines.append(
-            "- **Bundled Scripts (Black-Box)**: Treat `scripts/` as black boxes—run `--help` first to inspect flags and execute directly rather than reading script source into context unless debugging or modifying the script.\n"
-            "  - `python3 scripts/run.py --help`"
+            "- **Bundled Scripts (`--help`-First CLI)**: Run `python3 scripts/run.py --help` first for quick flag and usage lookup; "
+            "inspect `scripts/` source directly whenever auditing, verifying behavior, or debugging."
         )
 
     resources_block = ""
@@ -161,7 +161,7 @@ Do not report completion until every gate passes:
     if with_scripts:
         files["scripts/run.py"] = '''#!/usr/bin/env python3
 """
-Black-box helper script for the skill.
+CLI helper script for the skill.
 
 Runs non-interactively via CLI flags, writes structured JSON to stdout,
 and writes diagnostic logs to stderr.
@@ -311,7 +311,7 @@ def main() -> None:
     )
     parser.add_argument("name", help="Unique skill name (lowercase, hyphens)")
     parser.add_argument("--description", help="Third-person description with triggers & non-triggers (<=1024 chars)")
-    parser.add_argument("--with-scripts", action="store_true", help="Create scripts/ directory with black-box starter run.py")
+    parser.add_argument("--with-scripts", action="store_true", help="Create scripts/ directory with --help-first starter run.py")
     parser.add_argument("--with-references", action="store_true", help="Create references/ directory")
     parser.add_argument("--with-examples", action="store_true", help="Create examples/ directory")
     parser.add_argument("--with-evals", action="store_true", help="Create evals/ directory with evals.json template")
@@ -335,7 +335,7 @@ def main() -> None:
         choices=["fast", "standard", "deep", "orchestrator"],
         help="Recommended model capability tier (default: standard)",
     )
-    parser.add_argument("--effort", default="medium", choices=["low", "medium", "high"], help="Recommended reasoning effort (default: medium)")
+    parser.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh"], help="Recommended reasoning effort (default: medium)")
     parser.add_argument("--invocation", default="auto", choices=["auto", "manual", "hybrid"], help="Triggering posture (default: auto)")
     parser.add_argument("--output-dir", default=".", help="Target output directory (default: .)")
     parser.add_argument("--dry-run", action="store_true", help="Preview files without writing to disk")

@@ -2,8 +2,12 @@
 """
 Discord Webhook Bash Script Validator.
 
-Performs static analysis, ShellCheck linting, dry-run execution, and Discord API
+Performs static analysis, ShellCheck linting, dry-run execution (inside a
+scrubbed environment with a synthetic mock webhook URL), and Discord API
 payload schema validation on generated bash webhook scripts.
+
+Security Note: Only run this validator on user-authored or trusted scripts,
+since --dry-run executes the target Bash script locally.
 """
 
 import argparse
@@ -211,11 +215,23 @@ def validate_discord_payload(payload: dict) -> dict:
     }
 
 
+WEBHOOK_URL_SECRET_RE = re.compile(
+    r"(https?://(?:(?:canary|ptb)\.)?discord(?:app)?\.com/api(?:/v\d+)?/webhooks/\d+/)[^\s\"'&?#)]+",
+    re.IGNORECASE,
+)
+
+
+def _redact_webhook_urls(text: str) -> str:
+    """Mask secret tokens in Discord webhook URLs before emitting output."""
+    return WEBHOOK_URL_SECRET_RE.sub(r"\1[REDACTED]", text)
+
+
 def check_dry_run_execution(script_path: Path, sample_args: list) -> dict:
-    """Execute script with --dry-run and capture payload."""
-    env = os.environ.copy()
-    if "DISCORD_WEBHOOK_URL" not in env:
-        env["DISCORD_WEBHOOK_URL"] = "https://discord.com/api/webhooks/000000000000000000/mock-token-for-dry-run"
+    """Execute script with --dry-run inside a scrubbed env and capture redacted output."""
+    # Build a minimal sanitized environment so real secrets/DISCORD_WEBHOOK_URL never leak
+    safe_env_keys = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TERM")
+    env = {k: os.environ[k] for k in safe_env_keys if k in os.environ}
+    env["DISCORD_WEBHOOK_URL"] = "https://discord.com/api/webhooks/000000000000000000/mock-token-for-dry-run"
 
     # Tokenize arguments properly whether passed as single string or list of tokens
     expanded_args = []
@@ -294,8 +310,8 @@ def check_dry_run_execution(script_path: Path, sample_args: list) -> dict:
         return {
             "executed": True,
             "returncode": proc.returncode,
-            "stdout": proc.stdout,
-            "stderr": proc.stderr,
+            "stdout": _redact_webhook_urls(proc.stdout),
+            "stderr": _redact_webhook_urls(proc.stderr),
             "extracted_json": json_payload,
             "schema_validation": schema_result,
         }
@@ -403,7 +419,7 @@ def main():
             if dry_run_result.get("error"):
                 print(f"  - Error: {dry_run_result['error']}")
             if dry_run_result.get("stderr"):
-                print(f"  - stderr: {dry_run_result['stderr'].strip()}")
+                print(f"  - stderr: {_redact_webhook_urls(dry_run_result['stderr'].strip())}")
 
         # Schema Validation
         sv = dry_run_result.get("schema_validation")
