@@ -3,7 +3,7 @@
 Configure automatic recall, zero-token save nudges, unlogged session bookmarking on exit, and optional semantic code tools.
 
 > [!IMPORTANT]
-> All `hooks.json`, `settings.json`, and shell wrapper snippets below are **optional human-operator configuration references**. Do not modify `~/.gemini/config/hooks.json`, `~/.gemini/settings.json`, or `~/.bashrc`/`~/.zshrc` automatically unless the user explicitly asks to install them.
+> All `hooks.json`, `settings.json`, `crontab`, Discord env file, and shell wrapper snippets below are **optional human-operator configuration references**. Do not modify `~/.gemini/config/hooks.json`, `~/.gemini/settings.json`, `crontab`, Discord env files, or `~/.bashrc`/`~/.zshrc` automatically unless the user explicitly asks to install them.
 
 ---
 
@@ -11,8 +11,10 @@ Configure automatic recall, zero-token save nudges, unlogged session bookmarking
 
 Antigravity discovers hooks in `~/.gemini/config/hooks.json` (global) or `.agents/hooks.json` (workspace). Update the path to `eng_log.py` to match your installed skill location.
 
-- **`SessionStart` (`agy-start`)**: Injects up to 3 active `evergreen` or `version-bound` learnings matching the exact current repo/project name (never leaking unrelated repos based on generic languages like Python/Markdown), plus a notice if `pending/` holds unlogged session bookmarks. Pass `--include-global-rules` to optionally append up to 3 active `scope: "global"` `rule_candidates` under a separate `[engineering-log] Global guardrails:` heading.
-- **`PostInvocation` (`agy-nudge`)**: Fires once a session reaches `--min-steps 15` (if not already logged). Uses `metadata.user_markdown` with an empty `systemMessage` (`""`) so the reminder renders inline for you at **zero LLM token cost**.
+- **`SessionStart` (`agy-start`)**: Adaptive recall scoped strictly to the current repo/project name. Injects compact actionable items (ungraduated repo guardrails, recent dead-end traps, latest belief/finding deltas, and fresh `<21d` open threads) rather than verbatim historical prose. Tracks injection counts and git drift in `state/recall_state.json`; once an entry reaches `--max-repeats` (default `5`) and is `>=14d` old or `>=10` commits behind `HEAD`, it cools down to a compact drift pointer instead of repeating indefinitely. Automatically deduplicates rules already present in `.agents/rules/engineering-log-guardrails.md` (and `~/.gemini/config/rules/engineering-log-global-guardrails.md` for the default store). Pass `--no-state` for read-only inspection or `--include-global-rules` to append up to 3 unpromoted `scope: "global"` rules under `[engineering-log] Global guardrails:`.
+- **`Stop` (`agy-stop`)**: Zero-token passive capture. Always emits `{"decision": "allow"}` and skips when `continuationActive` is true, `ENGINEERING_LOG_HOOK_SKIP=1`, or the prompt begins with `[engineering-log-distill]`. Streams `transcriptPath` to bookmark substantive sessions (`steps >= --min-steps`, default `10`, or `user_turns >= 3`, `error_count >= 2`, dirty worktree, or changed `HEAD`) into `pending/` for distillation.
+- **`PostInvocation` (`agy-nudge`)**: Fires once a session reaches `--min-steps 30` (if not already logged). Uses `metadata.user_markdown` with an empty `systemMessage` (`""`) so the reminder renders inline at **zero LLM token cost**.
+- **Workflow Artifacts (`artifact-bookmark`)**: Non-interactive workflows can enqueue structured review dossiers into `pending/` by piping `{"cwd": "...", "artifact_path": "...", "id": "...", "source": "...", "title": "...", "project": "..."}` into `eng_log.py hook --mode artifact-bookmark`.
 
 ```json
 {
@@ -25,17 +27,41 @@ Antigravity discovers hooks in `~/.gemini/config/hooks.json` (global) or `.agent
       }
     ]
   },
+  "engineering-log-capture": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ~/.gemini/config/skills/engineering-log/scripts/eng_log.py hook --mode agy-stop --min-steps 10",
+        "timeout": 5
+      }
+    ]
+  },
   "engineering-log-nudge": {
     "PostInvocation": [
       {
         "type": "command",
-        "command": "python3 ~/.gemini/config/skills/engineering-log/scripts/eng_log.py hook --mode agy-nudge --min-steps 15",
+        "command": "python3 ~/.gemini/config/skills/engineering-log/scripts/eng_log.py hook --mode agy-nudge --min-steps 30",
         "timeout": 5
       }
     ]
   }
 }
 ```
+
+### Recursion Guard (`ENGINEERING_LOG_HOOK_SKIP`)
+`distill` sets `ENGINEERING_LOG_HOOK_SKIP=1` and prefixes its headless prompt with `[engineering-log-distill]`. Every hook mode except `pending-list` exits immediately when either guard is present so distillation runs never re-bookmark or re-inject themselves.
+
+### Nightly Headless Distillation & Auto-Managed Rules
+Schedule a budget-capped cron job to drain `pending/` bookmarks, close completed `open_threads`, graduate eligible rules into Antigravity `trigger: model_decision` files (`.agents/rules/engineering-log-guardrails.md` and `~/.gemini/config/rules/engineering-log-global-guardrails.md`), and prune rules whose source entries are superseded or ephemeral:
+
+```cron
+# Engineering Log Nightly Distillation & Rule Graduation (6:15 AM ET)
+15 6 * * * /usr/bin/python3 ~/.agents/skills/engineering-log/scripts/eng_log.py distill --max-sessions 5 --min-age-minutes 30 --sync-rules --promote-ledger --notify-discord --discord-env ~/.config/engineering-log/discord.env >> ~/.local/log/engineering-log-distill.log 2>&1
+```
+
+Discord notifications support Bot API v10 (`DISCORD_BOT_TOKEN` + `DISCORD_CHANNEL_ID` via `--discord-env /path/to/env`, `DISCORD_ENV_PATH`, or `~/.config/engineering-log/discord.env`) and webhook fallback (`--discord-webhook` or `DISCORD_WEBHOOK_URL`). Idle nights stay silent unless `--notify-idle` is passed; verify connectivity anytime with `eng_log.py distill --test-notify [--dry-run]`.
+
+Managed rule files include an `AUTO-MANAGED BY engineering-log` marker; `sync-rules` leaves unmanaged files untouched and deletes empty managed files cleanly.
 
 ### Optional "Save Dialog" Shell Wrapper for `agy`
 Antigravity does not currently expose a `SessionEnd` or `/quit` hook event. To get a lightweight save prompt whenever an interactive `agy` session exits, add a shell function to `~/.bashrc` or `~/.zshrc`:

@@ -18,14 +18,25 @@ Default store root: `$ENGINEERING_LOG_DIR`, falling back to `~/engineering-log/`
 │   └── YYYY/MM/<id>_<slug>.md                 # Portable Markdown entry with YAML frontmatter
 ├── ledgers/
 │   └── <user>-<machine>.jsonl                 # Append-only shard per writer/machine (0 merge conflicts)
-└── pending/                                   # Unlogged session bookmarks from SessionEnd hooks
+├── pending/                                   # Unlogged session/artifact bookmarks for distillation
+└── state/                                     # Local ephemeral runtime state (gitignored)
+    ├── recall_state.json                      # Per-entry injection counts & cooldown timestamps
+    ├── processed_convs.json                   # Processed/skipped/failed bookmark IDs
+    └── distill.lock                           # Non-blocking flock guard for nightly distill
 ```
 
 Exact layout:
 - `INDEX.md` & `indexes/by-project/<project>.md` — Deterministically compiled master index (latest 50 entries, bounded `<= 140`-char rows, and `## Graph Hubs & Concept Map`) plus full per-project overflow shards.
 - `entries/YYYY/MM/<entry_id>_<slug>.md` — Portable Markdown with YAML frontmatter and standard relative links.
 - `ledgers/<stream_id>.jsonl` — Append-only JSONL shard (`--stream` > `$ENGINEERING_LOG_STREAM` > `<user>-<hostname>`). Each machine or teammate writes only to its own shard so `git pull --rebase` never conflicts.
-- `pending/<conv_id>.json` — Lightweight bookmarks written by `SessionEnd` hooks for sessions that closed before logging.
+- `pending/<conv_id>.json` — Lightweight bookmarks written by `Stop` (`agy-stop`), `SessionEnd`, or `artifact-bookmark` hooks for sessions/dossiers queued for `eng_log.py distill`.
+- `state/` — Machine-local ephemeral files (`recall_state.json`, `processed_convs.json`, `distill.lock`), ignored by `.gitignore`.
+
+### Rule Graduation & `sync-rules` / `distill` Lifecycle
+- `rule_candidates[]` items accept an optional `globs` array (list of non-empty strings) alongside `scope`, `rule`, and `rationale`.
+- When `append` includes `promoted_rules`, matching candidates are moved from `rule_candidates` into internal `_graduated_rules` during ledger folding: they leave `INDEX.md`'s **Promotable Rule Candidates** section while keeping lineage for idempotent `sync-rules` and automatic pruning when source entries are superseded or marked `ephemeral`.
+- `sync-rules` graduates rules from active non-superseded, non-ephemeral entries when `confidence == "verified" && shelf_life == "evergreen"`, when the normalized rule recurs across `>= --min-recurrence` distinct non-hypothesis entries (default `2`), or when already promoted on an active entry.
+- `distill` acquires `state/distill.lock`, compiles secret-scrubbed evidence packets (transcripts/artifacts + git commit range + prior active entries), invokes headless `agy -p` with `ENGINEERING_LOG_HOOK_SKIP=1`, commits validated entries/addenda, caps retries at 3 per poison stub, and optionally runs `sync-rules`.
 
 ### Scaling Coordinates (`scope` + `visibility`)
 - **Solo multi-machine / multi-harness**: Slice by `actor.machine`, `actor.harness`, `actor.model`, and `project`.
