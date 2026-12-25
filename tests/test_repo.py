@@ -31,7 +31,7 @@ class TestRepoSkillsValidation(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr or proc.stdout)
         report = json.loads(proc.stdout)
         self.assertTrue(report["valid"])
-        self.assertEqual(report["total_skills"], 11)
+        self.assertEqual(report["total_skills"], 12)
         for item in report["results"]:
             name = item["details"].get("name", item["path"])
             self.assertEqual(item["errors"], [], f"{name} errors: {item['errors']}")
@@ -39,7 +39,7 @@ class TestRepoSkillsValidation(unittest.TestCase):
 
     def test_all_skills_have_evals_and_canonical_trigger_queries(self):
         skill_dirs = sorted(p.parent for p in REPO_ROOT.glob("*/SKILL.md"))
-        self.assertEqual(len(skill_dirs), 11)
+        self.assertEqual(len(skill_dirs), 12)
         for sdir in skill_dirs:
             evals_path = sdir / "evals" / "evals.json"
             tq_path = sdir / "evals" / "trigger_queries.json"

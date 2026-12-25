@@ -1,0 +1,92 @@
+[
+  {
+    "query": "/spar-to-spec I have a rough idea for a local bookmark triage daemon—help me explore possibilities and converge on a build spec.",
+    "should_trigger": true,
+    "notes": "Explicit slash command with raw infra/tool idea"
+  },
+  {
+    "query": "/spar-to-spec",
+    "should_trigger": true,
+    "notes": "Bare slash invocation"
+  },
+  {
+    "query": "Pitching a new developer tool idea: a CLI that turns messy curl dumps into replayable regression fixtures. Help me brainstorm distinct shapes before building.",
+    "should_trigger": true,
+    "notes": "Raw dev-tool idea asking for divergent brainstorming"
+  },
+  {
+    "query": "Let's spar on the architecture and product direction for a self-hosted webhook relay before I commit to an implementation.",
+    "should_trigger": true,
+    "notes": "Explicit sparring on infra/architecture direction"
+  },
+  {
+    "query": "Should this local media-transcoder pipeline be a solo agent build, planner + local oMLX executor, or multi-agent? Size the work and draft a copy-paste spec.",
+    "should_trigger": true,
+    "notes": "Explicit agentic work sizing + handoff spec"
+  },
+  {
+    "query": "We've aligned on building a local-first habit tracker CLI backed by plain Markdown. Draft a clean handoff specification I can paste straight into Antigravity.",
+    "should_trigger": true,
+    "notes": "Converged idea asking directly for Antigravity handoff spec"
+  },
+  {
+    "query": "Pressure-test this raw app concept: an offline field-notes recorder that auto-links photos to GPS trails. What weird alternative framings am I missing?",
+    "should_trigger": true,
+    "notes": "Casual concept pitch requesting orthogonal/wildcard exploration"
+  },
+  {
+    "query": "Help me explore options for an internal feature-flag proxy and eventually collapse it into a spec for coding agents.",
+    "should_trigger": true,
+    "notes": "Multi-stage infra ideation converging to coding-agent spec"
+  },
+  {
+    "query": "I keep restarting this side project idea—a personal API cost meter for local LLM and cloud calls. Can we walk through a few architectural branches and figure out what to reject?",
+    "should_trigger": true,
+    "notes": "Branch walking + rejected alternatives tracking"
+  },
+  {
+    "query": "Use /perspectives to stage an adversarial multi-expert advisory panel debating Postgres vs CockroachDB.",
+    "should_trigger": false,
+    "notes": "Near-miss: belongs to perspectives"
+  },
+  {
+    "query": "Run a 5D thinking and Wilber AQAL diagnostic on why our developer platform adoption stalled.",
+    "should_trigger": false,
+    "notes": "Near-miss: belongs to strategic-thinking-5d"
+  },
+  {
+    "query": "Use ACH to weigh rival root causes for intermittent 504 timeouts on our checkout service.",
+    "should_trigger": false,
+    "notes": "Near-miss: belongs to competing-hypothesis"
+  },
+  {
+    "query": "Investigate SQLite WAL2 mode against official sqlite.org docs and compile a technical dossier.",
+    "should_trigger": false,
+    "notes": "Near-miss: belongs to deeply-investigate"
+  },
+  {
+    "query": "Fix the off-by-one bug in src/pagination.py and add a unit test.",
+    "should_trigger": false,
+    "notes": "Near-miss: direct code edit on existing repo"
+  },
+  {
+    "query": "Create a new Agent Skill SKILL.md and validate it against Open Skills standards.",
+    "should_trigger": false,
+    "notes": "Near-miss: belongs to skill-architect"
+  },
+  {
+    "query": "Rewrite this architecture RFC draft so it sounds natural and less like an LLM.",
+    "should_trigger": false,
+    "notes": "Near-miss: belongs to human-readable"
+  },
+  {
+    "query": "Log today's debugging session learnings and dead ends into /engineering-log.",
+    "should_trigger": false,
+    "notes": "Near-miss: belongs to engineering-log"
+  },
+  {
+    "query": "What HTTP status code does Discord return on a successful webhook POST with wait=true?",
+    "should_trigger": false,
+    "notes": "Routine factual lookup"
+  }
+]

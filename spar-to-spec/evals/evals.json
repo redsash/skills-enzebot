@@ -1,0 +1,45 @@
+{
+  "skill_name": "spar-to-spec",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "I want to build a lightweight local tool that watches my daily meeting transcripts and surfaces unresolved commitments before each call. Don't jump to code or a final spec yet—let's spar on what shapes this could take.",
+      "expected_output": "Phase 1 divergent expansion: a 1-2 sentence problem reframe, 4-6 structurally distinct architectural options spanning a minimal/off-the-shelf baseline, 2-3 orthogonal framings, and 1-2 low-probability (<10%) wildcards—each with a crisp name, core bet, and main trade-off—ending with a question asking which 2-3 branches to walk down.",
+      "files": [],
+      "assertions": [
+        "Does not skip straight to a finished handoff spec on the first turn",
+        "Reframes the core problem in 1-2 sentences before listing options",
+        "Presents 4-6 structurally distinct options covering a minimal/boring baseline, 2-3 orthogonal framings, and 1-2 unconventional (<10% typicality) wildcards",
+        "Gives each option a crisp name, core bet, and main trade-off",
+        "Asks the user which 2-3 branches spark interest or should be combined"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "We already converged on a tiny standalone CLI that reads a single JSON config and rotates expired local log archives older than N days—dry-run by default, delete only with --apply. Skip the brainstorming and give me the copy-paste Antigravity handoff spec now.",
+      "expected_output": "A compact convergence check noting any remaining high-leverage ambiguity (or explicit delegation), followed by a single lean copy-pasteable Markdown handoff spec sized as Solo Agent containing all 8 required sections and intentionally omitting Seam Contracts & Ownership Boundaries.",
+      "files": [],
+      "assertions": [
+        "Runs a brief convergence check or explicitly lists delegated ambiguities before emitting the spec",
+        "Emits the handoff spec inside a single copy-pasteable Markdown code block",
+        "Sizes the work as Solo Agent with a 1-sentence rationale and keeps the spec lean (under 1 page)",
+        "Includes all 8 core sections: Intent & Outcome, Recommended Execution Topology, Core Behaviors & User/System Flows, Hard Invariants, Explicit Non-Goals, Rejected Alternatives, Open Degrees of Freedom, and Objective Done Criteria",
+        "Omits Seam Contracts & Ownership Boundaries because the task is sized as Solo Agent",
+        "Does not invent rigid repository file paths, line-level implementation plans, or vague adjectives like 'robust' or 'clean'"
+      ]
+    },
+    {
+      "id": 3,
+      "prompt": "We converged on building a local-first RSS/podcast digest pipeline with three separable parts: a feed fetcher/deduplicator, a local SQLite store with full-text search, and a summarizer adapter that calls a local oMLX server. Give me the sized Antigravity handoff spec now so we can delegate bounded modules cleanly.",
+      "expected_output": "Evaluates surface area, coupling, and remaining ambiguity to select Orchestrator (Planner + Fast/Local Executor) or Multi-Agent Orchestrated, emits a single copy-pasteable Markdown handoff spec containing all 8 core sections plus explicit Seam Contracts & Ownership Boundaries with data schemas, API contracts, and state ownership.",
+      "files": [],
+      "assertions": [
+        "Recommends Orchestrator (Planner + Fast/Local Executor) or Multi-Agent Orchestrated with a 1-sentence rationale referencing surface area, coupling, or ambiguity",
+        "Includes Seam Contracts & Ownership Boundaries with concrete data schemas, interface boundaries, and clear state ownership across the three subsystems",
+        "Formats Rejected Alternatives using 'Rejected X in favor of Y because Z'",
+        "Lists concrete Hard Invariants, Explicit Non-Goals, Open Degrees of Freedom, and verifiable Objective Done Criteria",
+        "Emits the handoff inside a single copy-pasteable Markdown code block without inventing repo-specific file paths"
+      ]
+    }
+  ]
+}
