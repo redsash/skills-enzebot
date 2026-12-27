@@ -23,7 +23,7 @@ An enterprise-grade quantitative auditing, statistical verification, and adversa
 
 - **Core References**:
   - [Market De-vigging Methodologies (Shin, Power, Log-Odds)](references/devigging_methodologies.md)
-  - [Multiple Testing Corrections & Deflated Sharpe](references/multiple_testing_limits.md)
+  - [Multiple Testing Corrections, Deflated Sharpe & Sequential Racing](references/multiple_testing_limits.md)
   - [Temporal Purging, Embargoing & As-Of Joins](references/temporal_purging.md)
   - [Quantitative Rationale & External Oracles](references/rationale-and-oracles.md)
 - **Bundled Automation Scripts** *(run `python3 scripts/<tool>.py --help` first for quick flag and usage lookup; inspect script source directly whenever auditing, verifying math, or debugging)*:

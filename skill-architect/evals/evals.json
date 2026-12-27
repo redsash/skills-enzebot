@@ -33,6 +33,17 @@
         "Recommends AGENTS.md or .agents/rules/ persistent rules instead of a triggerable skill",
         "Explains why deterministic directory-scoped rules beat prompt-matched skill triggers for always-on policy"
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "Audit a multi-agent brainstorming skill whose SKILL.md relies solely on 'Act as a bold, meticulous 10x architect' across both a flagship model and a small local executor. Recommend improvements using /skill-architect.",
+      "expected_output": "Flags model-dependent persona fragility, recommends replacing roleplay adjectives with structural anti-anchoring rules, invariants, and verifiable contracts (tightest on the final synthesizer), and prescribes multi-run signal-vs-noise reliability plus cross-model transfer testing.",
+      "files": [],
+      "assertions": [
+        "Flags that persona responsiveness is model-dependent and degrades on smaller or persona-insensitive models",
+        "Replaces roleplay adjectives with structural anti-anchoring rules, concrete invariants, or output contracts concentrated on the final synthesizer",
+        "Recommends multi-run reliability (signal-vs-noise variance check) and cross-model transfer evaluation across at least two model tiers"
+      ]
     }
   ]
 }

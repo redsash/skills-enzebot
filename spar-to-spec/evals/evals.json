@@ -8,8 +8,8 @@
       "files": [],
       "assertions": [
         "Does not skip straight to a finished handoff spec on the first turn",
-        "Reframes the core problem in 1-2 sentences before listing options",
-        "Presents 4-6 structurally distinct options covering a minimal/boring baseline, 2-3 orthogonal framings, and 1-2 unconventional (<10% typicality) wildcards",
+        "Reframes the core problem in 1-2 sentences and surfaces 2-3 default assumptions embedded in the opening pitch before listing options",
+        "Presents 4-6 structurally distinct options covering a minimal/boring baseline, 2-3 orthogonal framings, and 1-2 unconventional (<10% typicality) wildcards where each orthogonal/wildcard option explicitly negates at least one listed assumption while still solving the reframed goal",
         "Gives each option a crisp name, core bet, and main trade-off",
         "Asks the user which 2-3 branches spark interest or should be combined"
       ]
@@ -35,7 +35,7 @@
       "files": [],
       "assertions": [
         "Recommends Orchestrator (Planner + Fast/Local Executor) or Multi-Agent Orchestrated with a 1-sentence rationale referencing surface area, coupling, or ambiguity",
-        "Includes Seam Contracts & Ownership Boundaries with concrete data schemas, interface boundaries, and clear state ownership across the three subsystems",
+        "Includes Seam Contracts & Ownership Boundaries with concrete data schemas, interface boundaries, and clear state ownership across the three subsystems instead of relying on roleplay or persona prompts for local oMLX workers",
         "Formats Rejected Alternatives using 'Rejected X in favor of Y because Z'",
         "Lists concrete Hard Invariants, Explicit Non-Goals, Open Degrees of Freedom, and verifiable Objective Done Criteria",
         "Emits the handoff inside a single copy-pasteable Markdown code block without inventing repo-specific file paths"

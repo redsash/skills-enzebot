@@ -8,9 +8,9 @@
       "files": [],
       "assertions": [
         "Curates a panel of 4-5 contextual experts including at least one aggressive skeptic and one visionary",
-        "Presents the discussion as an interactive cross-debate where experts counter and challenge each other",
-        "Identifies at least two critical blind spots uncovered by the debate",
-        "Delivers an actionable executive synthesis with clear Go/No-Go criteria and next steps"
+        "Presents the discussion as an interactive cross-debate where each rebuttal turn explicitly names and rejects a concrete premise from the preceding speaker",
+        "Identifies at least two critical blind spots and distinguishes dismantled premises from surviving unresolved trade-offs",
+        "Delivers an actionable executive synthesis without diplomatic averaging, including clear Go/No-Go criteria and next steps"
       ]
     },
     {
@@ -20,9 +20,9 @@
       "files": [],
       "assertions": [
         "Curates tailored personas specific to open-source vs proprietary commercialization",
-        "Includes direct clash between open-source community growth and enterprise monetization defense",
-        "Avoids generic AI platitudes and vague 'pros and cons' summaries",
-        "Produces a concrete action plan with explicit risk mitigation factors"
+        "Includes direct clash where rebuttal turns explicitly reject a named premise of the prior speaker between open-source growth and enterprise monetization defense",
+        "Avoids generic AI platitudes, diplomatic consensus averaging, and vague 'pros and cons' summaries",
+        "Produces a concrete action plan with explicit unresolved risks and Go/No-Go mitigation factors"
       ]
     }
   ]

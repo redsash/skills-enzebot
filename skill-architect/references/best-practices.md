@@ -40,6 +40,9 @@ Skills written for earlier small models often accumulate procedural micromanagem
 | Inline 60-line boilerplate templates or full API docs inside `SKILL.md` | **Offloaded `references/` & `examples/`** linked 1 level deep |
 | Asking the agent to read script source just to figure out flags | **`--help`-first `scripts/`** with transparent source inspection + deterministic exit codes |
 | Vague prose quality wishes ("be thorough", "double check") | **Falsifiable exit criteria** (validators, schema checks, tests, `--dry-run`) |
+| Roleplay persona adjectives ("act as a meticulous 10x architect") | **Structural anti-anchoring rules, concrete invariants, and verifiable contracts** |
+
+> **Persona Fragility**: Responsiveness to trait/persona system prompts varies by an order of magnitude across models (and drops sharply on smaller or less persona-sensitive models). Treat persona cues as optional framing enhancements, never as the sole enforcement mechanism for critical behavior.
 
 ---
 

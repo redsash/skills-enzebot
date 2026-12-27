@@ -33,12 +33,13 @@ Move through four phases interactively. Stay conversational and concise. Never s
 Default LLM brainstorming collapses toward the most average, predictable architecture. Force genuine breadth across the solution space before narrowing down.
 
 1. Reframe the core problem in 1-2 sentences to verify you understood the underlying goal rather than just the initial solution pitch.
-2. Surface 4-6 genuinely distinct shapes the idea could take using distribution sampling across typicality:
+2. **Surface anti-anchoring foil assumptions:** List 2-3 default assumptions embedded in the user's opening pitch (e.g., delivery form factor, pull vs. push, storage/interaction model) so subsequent options push against them instead of echoing them.
+3. Surface 4-6 genuinely distinct shapes the idea could take using distribution sampling across typicality:
    - **The boring/minimal baseline (1 option):** The simplest, lowest-risk version or non-build/off-the-shelf path.
-   - **Orthogonal framings (2-3 options):** Structurally different mental models (e.g., local-first vs. event-driven, CLI vs. background daemon, pull vs. push, thin wrapper vs. dedicated datastore).
-   - **Low-probability wildcards (1-2 options):** Unconventional ideas borrowed from adjacent domains (less than 10% typicality) that might unlock a better UX or simpler architecture.
-3. For each option, give a crisp name, the core bet it makes, and the main trade-off. Keep constraints light here so promising shapes are not killed prematurely.
-4. Ask the user which 2-3 branches spark interest or want combining.
+   - **Orthogonal framings (2-3 options):** Structurally different mental models (e.g., local-first vs. event-driven, CLI vs. background daemon, pull vs. push, thin wrapper vs. dedicated datastore); each must explicitly negate at least one default assumption listed in step 2.
+   - **Low-probability wildcards (1-2 options):** Unconventional ideas borrowed from adjacent domains (less than 10% typicality) that might unlock a better UX or simpler architecture; each must also negate at least one default assumption.
+4. For each option, give a crisp name, the core bet it makes, the assumption it breaks (for orthogonal/wildcard options), and the main trade-off. Keep *soft implementation constraints* light so promising shapes are not killed prematurely, but keep **problem-fit discipline strict**: every wildcard must still solve the reframed goal cleanly rather than drifting into novelty theater.
+5. Ask the user which 2-3 branches spark interest or want combining.
 
 ### Phase 2: Guided Branch Walking
 
@@ -57,7 +58,7 @@ Walk down the user's chosen 2-3 branches just far enough to surface hidden decis
 Before drafting the handoff, evaluate the converged idea across three dimensions: **surface area**, **coupling**, and **remaining ambiguity**. Recommend one of three Antigravity execution shapes and confirm the sizing with the user (or proceed directly if they asked for the spec now):
 
 - **Solo Agent:** Tightly coupled or compact scope that one capable agent (e.g., medium or high effort) can execute cleanly in a single loop without orchestration overhead. Keep the spec lean so the agent has room to design internals.
-- **Orchestrator (Planner + Fast/Local Executor):** Clear architecture spanning multiple files or modules where a strong planner can delegate bounded, well-defined tasks to faster models or local oMLX models. Lock core data models and module interfaces.
+- **Orchestrator (Planner + Fast/Local Executor):** Clear architecture spanning multiple files or modules where a strong planner can delegate bounded, well-defined tasks to faster models or local oMLX models. Lock core data models and module interfaces—do not rely on persona prompts to keep bounded or local workers disciplined.
 - **Multi-Agent Orchestrated:** Large scope with cleanly separable subsystems suited for parallel workers and a verifier. Lock cross-agent seam contracts (shared schemas, API boundaries, state ownership) so parallel or local oMLX agents do not collide or drift.
 
 ### Phase 4: Right-Sized Handoff Spec
@@ -119,5 +120,6 @@ Keep the final handoff inside one copy-pasteable Markdown block (see [Worked Exa
 
 - **Do not micromanage the codebase.** Pre-build sparring has no access to the live repository, compiler errors, or runtime feedback. Never invent rigid file paths, exact line-level plans, or micro-tasks that belong to Antigravity's planning and execution loop.
 - **Do not bloat small ideas.** If an idea sizes as a Solo Agent task, emitting a massive multi-section architecture spec slows the agent down and creates false constraints. Keep Solo Agent specs tight (often under 1 page).
-- **Do not fake divergence.** Avoid presenting 4 minor variations of the same standard web app. Every Phase 1 option must differ structurally in architecture, interaction model, or underlying bet.
+- **Do not fake divergence.** Avoid presenting 4 minor variations of the same standard web app. Every Phase 1 option must differ structurally in architecture, interaction model, or underlying bet—and explicitly break at least one assumption from the user's opening pitch while staying fit to the reframed problem.
+- **Do not delegate via persona vibes.** Smaller, quantized, and local oMLX models show low persona reliability. For Orchestrator or Multi-Agent specs, enforce worker discipline through explicit **Seam Contracts, Hard Invariants, and Objective Done Criteria** rather than roleplay instructions (e.g., *"act as a senior DB engineer"*).
 - **Avoid ambiguous filler.** Replace words like "clean," "scalable," "robust," or "handle errors appropriately" with concrete behaviors or explicitly place them under Open Degrees of Freedom.

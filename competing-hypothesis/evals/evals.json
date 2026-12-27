@@ -7,7 +7,7 @@
       "expected_output": "An ACH evaluation with an evidence matrix, consistency ratings (++ to --), focus on inconsistencies to eliminate hypotheses, sensitivity analysis, and the most diagnostic next probe.",
       "files": [],
       "assertions": [
-        "Defines clear, mutually exclusive hypotheses for the incident",
+        "Defines clear, mutually exclusive hypotheses for the incident, including at least one non-obvious alternative outside the user-supplied suspect layer (anti-anchoring)",
         "Includes an ACH comparison matrix mapping evidence items against each hypothesis with consistency symbols",
         "Evaluates hypotheses by focusing on inconsistencies rather than merely tallying supporting points",
         "Explicitly evaluates the diagnostic value of the fraud-check webhook failure",

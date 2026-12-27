@@ -64,13 +64,13 @@ A cognitive framework and decision engine designed to elevate reasoning beyond o
 - Identify what unexamined assumption is being treated as an absolute law.
 
 ### Step 2: 2D Audit (Lines, Levels & Altitudes)
-- **Lateral Collisions (Lines)**: Identify 3 distinct domains outside the immediate field (e.g., biological immune systems, municipal zoning, game theory, distributed consensus) that intersect this problem. Extract the least intuitive insight.
+- **Lateral Collisions (Lines)**: Identify 3 operationally distant domains outside the immediate field that break out of the problem's native vocabulary. Avoid recycling textbook prompt examples (*biological immune systems, municipal zoning, game theory, distributed consensus*) unless genuinely load-bearing for the specific case. Extract the least intuitive insight.
 - **Skill-Tree Altitude Bottleneck**: Pinpoint the adjacent, uninspected capability where underdevelopment is actively capping progress. (e.g., *"The technical architecture is Level 3, but the governance/incentive model is Level 1, causing organizational rejection."*)
 
 ### Step 3: 3D Evolution (Tier-1 to Tier-2 Shift)
 - **Level 1 (Conformist / Consensus)**: State the default industry dogma or standard playbook.
 - **Level 2 (Individualist / Contrarian)**: State the sharp technical or critical pushback that contrarians cite.
-- **Level 3 (Synthesist)**: Reconcile both into a higher-order model where the paradox is resolved contextually.
+- **Level 3 (Synthesist)**: Reconcile both into a higher-order model without smoothing away tension into polite middle-ground consensus—explicitly preserve Level 2's sharpest contrarian hard constraint and specify when it governs.
 - **Level 4 (Generative)**: Articulate the novel, unmapped paradigm that creates a new category or advantage.
 
 ### Step 4: 4D Integral Mapping (AQAL)
@@ -107,5 +107,5 @@ Keep diagnostics compact and structured (see [Worked Example](examples/poc-diagn
 | :--- | :--- | :--- |
 | **Quadrant Reductionism** | Viewing everything strictly through code/systems (LR) or strictly through mindset (UL). | Force explicit analysis of all 4 quadrants before making a recommendation. |
 | **The "Smart-but-Stuck" Loop** | Gathering more books, benchmarks, or articles when stuck. | Stop horizontal information collection. Audit adjacent skill lines (Altitude) to locate the prerequisite block. |
-| **Premature Dogma Defense** | Feeling threatened by an opposing perspective and reacting with pre-programmed talking points. | Notice ego-friction. Re-center in Level 3 (Synthesist): *"What context makes the opposing view valid?"* |
+| **Premature Dogma Defense** | Feeling threatened by an opposing perspective and reacting with pre-programmed talking points—or smoothing L2 critique into a bland compromise. | Notice ego-friction. Re-center in Level 3 (Synthesist): *"What context makes the opposing view valid, and which hard constraint from L2 must remain intact?"* |
 | **Transcend-without-Include** | Chasing a radical new abstraction while breaking foundational reliability or unit economics. | Verify that foundational holons (lower levels) remain healthy and intact. |

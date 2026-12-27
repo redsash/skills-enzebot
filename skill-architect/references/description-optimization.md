@@ -84,8 +84,9 @@ To prevent overfitting to specific phrasing:
 ## 5. Optimization Loop
 
 1. **Baseline**: Run 3 trials per query across train & validation sets. Calculate `trigger_rate = invocations / trials`.
-2. **Diagnose**:
+2. **Adaptive Candidate Pruning**: When comparing many candidate descriptions simultaneously, eliminate clearly dominated variants early once initial trial blocks establish clear separation, concentrating additional trials on close contenders.
+3. **Diagnose**:
    - False negatives (should-trigger failed): Description lacks user-intent keywords or is too restrictive.
    - False positives (should-not-trigger invoked): Description lacks boundary constraints. Clarify what the skill does *not* do.
-3. **Refine**: Generalize concepts rather than copy-pasting exact failed query keywords.
-4. **Validate**: Check validation set pass rate. Stop when validation rate peaks.
+4. **Refine**: Generalize concepts rather than copy-pasting exact failed query keywords.
+5. **Validate**: Check validation set pass rate strictly on the held-out split to confirm generalization. Stop when validation rate peaks.

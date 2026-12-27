@@ -107,3 +107,10 @@ python3 skill-architect/scripts/validate_skill.py --all .
   python3 -m unittest discover -s tests -v
   ```
 - **GitHub Actions CI**: [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and PR to `main`, installing `shellcheck` and enforcing both the strict 0-error/0-warning `validate_skill.py --all . --json` gate and the `unittest` regression suite.
+
+---
+
+## Changelog & Research Notes
+
+- [`CHANGELOG.md`](./CHANGELOG.md): Release and milestone history, including research-driven skill updates.
+- [`docs/research/2026-12-27-arxiv-2612-11008-persona-optimization.md`](./docs/research/2026-12-27-arxiv-2612-11008-persona-optimization.md): Analysis and 12-skill audit based on Makino & Sakai (2026), [*Optimizing LLM Personas for the Two-Agent Divergent Association Task* (`arXiv:2612.11008v1`)](https://arxiv.org/html/2612.11008v1).

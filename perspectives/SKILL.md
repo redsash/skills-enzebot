@@ -50,11 +50,13 @@ Do not present disconnected essays or parallel bullet points. Format this phase 
 - The Operator counters with logistical mitigations or exposes hidden maintenance costs.
 - The Visionary pushes back when caution threatens to eliminate competitive advantage.
 - Personas must directly address each other by name (e.g., *"Sarah is overlooking the cold-start latency..."*).
+- **Structural Anti-Anchoring Rule**: Every rebuttal turn must explicitly name **one concrete premise from the immediately preceding speaker it is rejecting** before advancing a counter-framing. Character flavor alone does not prevent anchoring on less persona-sensitive models.
+- **Lean 2-Agent Escalation (Optional)**: When escalating beyond single-context roleplay to real multi-agent execution (`invoke_subagent` or `/swarm`), a 2-agent asymmetric loop—a grounded proposer ($a_1$) paired with an open, non-agreeable, constraint-strict adversarial synthesizer ($a_2$) over two rounds—captures most of the anti-anchoring lift without 5-agent token overhead.
 
 ### Step 4: Executive Synthesis & Decision Matrix
-Close the debate with a unified, actionable synthesis:
-1. **Uncovered Blind Spots**: What assumptions were dismantled during the friction?
-2. **Consensus vs. Unresolved Disagreements**: Where did the panel align, and what remains an active risk?
+Close the debate with a unified, actionable synthesis written from an explicit **Synthesizer's Posture** (open to non-obvious framings, non-agreeable/anti-anchoring, and constraint-strict—analogous to `O+ / A- / C+`). The final writer dominates output quality, so do **not** drop into diplomatic averaging or soften the panel's sharpest clash:
+1. **Uncovered Blind Spots**: What opening assumptions were dismantled during the friction vs. survived falsification?
+2. **Consensus vs. Unresolved Disagreements**: Where did the panel genuinely align, and which sharp trade-offs remain irreconcilable risks?
 3. **Go / No-Go Decision Framework**: Clear condition-based thresholds for proceeding.
 4. **Immediate 72-Hour Next Steps**: Concrete actions to de-risk the path forward.
 
@@ -87,4 +89,6 @@ Force genuine cross-talk and an actionable Go/No-Go synthesis (see [Worked Examp
 - **The Polite Consensus Trap**: LLMs naturally default to consensus and harmony. Force real tension—experts should represent fundamentally conflicting priorities and risk profiles.
 - **The Parallel Monologues Anti-Pattern**: Personas delivering isolated speeches without engaging with previous arguments. Enforce conversational rebuttals.
 - **Generic Personas**: Avoid vague titles ("Senior Developer"). Use precise anchors ("Staff Reliability Engineer specializing in Distributed State Machines").
+- **The Neutral Synthesizer Relapse**: Dropping into a polite, agreeable narrator in Step 4 launders Step 3's adversarial tension back into a safe compromise. Preserve the synthesizer's non-agreeable, constraint-strict posture and leave unresolved trade-offs explicitly visible.
+- **Persona-Insensitive Models**: Roleplay names and trait adjectives alone degrade toward run noise on less persona-sensitive models. Enforce structural premise-rejection in every rebuttal and falsifiable Go/No-Go gates regardless of persona flavor.
 - **Hollow "Pros & Cons" Summaries**: Avoid ending with *"both options have merits"*. Force an opinionated decision framework with actionable criteria.

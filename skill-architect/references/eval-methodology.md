@@ -119,7 +119,29 @@ Measure what the skill costs vs. what it delivers:
 
 ---
 
-## 6. The Iterative Refinement Loop
+## 6. Multi-Run Reliability, Cross-Model Transfer & Adaptive Variant Racing
+
+Single-run pass-rate comparisons can mistake stochastic sampling variance for genuine prompt improvement, especially when evaluating `lens` or persona-driven skills.
+
+### Signal-vs-Noise Variance Decomposition
+When comparing $m$ candidate skill/prompt variants across $k$ repeated runs each, let $V$ be the variance of the $k$-run mean scores across candidates and $W$ be the mean within-candidate run-to-run variance:
+
+- **Signal SD** $= \sqrt{\max(0,\, V - W/k)}$
+- **Reliability** $= \dfrac{V - W/k}{V}$ (clamped at `0` when $V \le W/k$)
+
+Low reliability (e.g., `< 0.30`) indicates candidate differences are barely distinguishable from run-to-run sampling noise; increase $k$ or strengthen structural invariants and deterministic validators before tuning wording further.
+
+### Cross-Model Transfer for Persona / `lens` Skills
+Persona sensitivity varies sharply across LLM families (e.g., high reliability on one model does not imply statistically meaningful transfer to smaller or less persona-sensitive models; see Makino & Sakai, 2026, [arXiv:2612.11008](https://arxiv.org/abs/2612.11008)). For skills that rely on personas or epistemic framing:
+- Evaluate `with_skill` vs. `without_skill` on **at least two model tiers** (e.g., one `deep` flagship model and one `fast`/smaller target model).
+- Backstop critical behavioral requirements with structural rules, output contracts, or deterministic checks so gains hold even when persona responsiveness drops.
+
+### Adaptive Elimination (Best-Arm Racing) & Selection-Bias Guard
+When screening many prompt, rubric, or description variants, uniform budget allocation wastes evaluations on clearly dominated candidates. Eliminate inferior variants progressively using confidence bounds once their upper bound drops below the leader's lower bound, concentrating remaining runs on close contenders. When inspecting trait-level or component-level main effects afterward, compute them strictly from the **unpruned initial rounds** (before any candidate is eliminated) to avoid winner's-curse selection bias.
+
+---
+
+## 7. The Iterative Refinement Loop
 
 1. **Review Failed Assertions**: Pinpoint missing instructions or ambiguous phrasing.
 2. **Review Transcripts**: If the agent took circular or unproductive steps, streamline instructions or provide a bundled script.

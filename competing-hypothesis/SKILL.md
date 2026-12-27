@@ -33,6 +33,7 @@ A rigorous methodology developed by Richards Heuer at the CIA to evaluate multip
 1. State the focal question in a specific, testable form (e.g., *"What is causing the 504 timeouts on the checkout service?"*).
 2. Generate an exhaustive set of mutually exclusive hypotheses ($H_1, H_2, \dots, H_n$):
    - Include non-obvious alternatives (e.g., upstream network provider throttling, DNS resolution stalls).
+   - **Anti-Anchoring Rule**: When the user opens with an initial suspect or fault layer, include at least **1–2 candidate hypotheses that negate the user's implied fault boundary** (e.g., network/DNS, config/clock drift, upstream dependency, or telemetry/logging artifact when application code is blamed).
    - Prevent "favorite hypothesis" bias: treat all hypotheses with equal initial agnosticism.
 
 ### Step 2: Diagnostic Evidence Inventory
@@ -82,6 +83,7 @@ Keep ACH reports concise and falsification-driven (see [Worked Example: Payment 
 ## Gotchas & Failure Modes
 
 - **The Confirmation Bias Trap**: Tallying `+` marks and picking the hypothesis with the most supporting evidence. Pluses do not prove a hypothesis; minuses eliminate them.
+- **The Initial-Framing Anchor**: Agreeable models cluster hypotheses around minor variations of the user's opening suspect, leaving the true root cause outside the matrix. Always force candidates outside the implied fault layer.
 - **Correlated / Echo-Chamber Evidence**: Treating three distinct log messages produced by the same upstream error as three separate pieces of confirming data.
 - **Nondiagnostic Evidence Bloat**: Filling the matrix with facts that are equally true under every hypothesis, obscuring the truly discriminating data.
 - **Absence of Evidence vs. Evidence of Absence**: If a log does not show an error, verify whether the logging level was actually enabled before concluding the event never occurred.

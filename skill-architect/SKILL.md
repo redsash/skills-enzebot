@@ -29,7 +29,7 @@ Meta-skill for designing, scaffolding, auditing, and validating durable agent sk
   - [Description Optimization & Trigger Accuracy](references/description-optimization.md) — Third-person precision, non-triggers, collision checks, trigger evals.
   - [Script Engineering for Skills](references/script-patterns.md) — `--help`-first CLI contract, stream segregation, PEP 723, resilience.
   - [Mermaid Diagram Clean Syntax & Linting Guide](references/mermaid-linting.md) — Strict syntax rules and offline Python linting via `lint_mermaid.py`.
-  - [Evaluation & Quality Benchmarking](references/eval-methodology.md) — Comparative `with_skill` vs. `without_skill` grading.
+  - [Evaluation & Quality Benchmarking](references/eval-methodology.md) — Comparative `with_skill` vs. `without_skill` grading, multi-run reliability, cross-model transfer, and adaptive variant racing.
 - **Templates**:
   - [SKILL.md Starter Template](assets/skill_template.md)
   - [Evals JSON Starter Template](assets/evals_template.json)
@@ -126,4 +126,4 @@ python3 scripts/lint_mermaid.py <path-to-skill> --fix
 ## Workflow 4: Script Engineering & Output Quality Benchmarking
 
 - **Bundled Scripts (`scripts/`)**: Must be non-interactive (CLI flags/stdin only), expose concise `--help` with examples, separate `stdout` (machine data) from `stderr` (diagnostics), use stdlib or PEP 723 dependencies, avoid silent unpinned downloads (`npx -y`), support `--dry-run` for mutations, and follow the `--help`-first transparent CLI contract (see [Script Patterns](references/script-patterns.md)).
-- **Quality Evals (`evals/evals.json`)**: Define 2–5 realistic test cases with objective assertions; compare `with_skill/` vs. `without_skill/` (or `old_skill/`) in an isolated workspace, grade with evidence in `grading.json`, and verify pass-rate gain justifies token cost in `benchmark.json` (see [Eval Methodology](references/eval-methodology.md)).
+- **Quality Evals (`evals/evals.json`)**: Define 2–5 realistic test cases with objective assertions; compare `with_skill/` vs. `without_skill/` (or `old_skill/`) in an isolated workspace, grade with evidence in `grading.json`, and verify pass-rate gain justifies token cost in `benchmark.json`. For multi-variant tuning or persona/`lens` skills, check multi-run signal-vs-noise reliability, test cross-model transfer across at least two tiers, and prune dominated candidates adaptively (see [Eval Methodology](references/eval-methodology.md)).

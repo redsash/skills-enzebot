@@ -11,6 +11,11 @@ Concrete illustrations showing genuine Phase 1 divergence, a lean Solo Agent han
 **Reframed problem:**
 You want zero-friction recall of proven shell commands—including their context and parameters—without breaking keyboard flow or memorizing exact flags.
 
+**Default assumptions in the pitch to push against:**
+- Recall happens via explicit on-demand *search* ("pull") rather than proactive pattern elimination.
+- Snippets are *single standalone commands* rather than stateful sequences.
+- Tracking requires a *custom always-running app* rather than existing shell files or history.
+
 **Distinct shapes across typicality:**
 
 1. **Boring / minimal baseline — Shell-native history curation (off-the-shelf)**
@@ -18,18 +23,22 @@ You want zero-friction recall of proven shell commands—including their context
    - *Main trade-off:* Poor parameter templating and no structured notes beyond inline shell comments.
 
 2. **Orthogonal framing — Git-tracked Markdown cookbook + thin CLI picker**
+   - *Breaks:* Custom app/daemon assumption (plain versioned Markdown files are the database).
    - *Core bet:* Snippets live as plain, versioned Markdown files with fenced command blocks; a tiny CLI parses them into a fuzzy selector and substitutes placeholders.
    - *Main trade-off:* Manual curation friction is higher than automatic history capture.
 
 3. **Orthogonal framing — Passive shell-hook harvester + local index**
+   - *Breaks:* Manual tracking assumption (captures working commands automatically at exit `0`).
    - *Core bet:* A preexec/precmd hook captures commands that exited `0` (plus CWD and git repo), deduplicates them into a local SQLite index, and ranks recall by repo affinity.
    - *Main trade-off:* Requires hook installation and careful secret redaction before writing to disk.
 
 4. **Wildcard (<10% typicality) — Compiler-style "alias synthesis" daemon**
+   - *Breaks:* On-demand *search* assumption (pushes synthesized 1-word aliases instead of retrieving past text).
    - *Core bet:* Instead of searching past commands, a periodic pass clusters repeated multi-flag patterns from shell history and proposes 1-word shell functions for your approval—turning recall into muscle memory.
    - *Main trade-off:* Helps frequent workflows strongly, but misses rare "once-a-quarter" recovery commands.
 
 5. **Wildcard (<10% typicality) — Executable README / session-replay cards**
+   - *Breaks:* *Single-command* assumption (treats verified multi-step procedures as the unit of recall).
    - *Core bet:* Store short *sequences* of commands alongside expected output regexes so you can both recall and dry-run multi-step runbooks with safety prompts between steps.
    - *Main trade-off:* Overkill for single one-liners; adds schema overhead for step verification.
 

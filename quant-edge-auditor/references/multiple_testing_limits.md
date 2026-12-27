@@ -36,3 +36,13 @@ When slicing models across multiple sub-categories (e.g., examining profitabilit
 - Naive $p$-values guarantee false discoveries ($5\%$ of tests will show "significant" bias by pure chance).
 - **Romano-Wolf Stepdown**: Controls the Family-Wise Error Rate (FWER) under arbitrary dependence structures using bootstrap iterations.
 - **Hansen’s Test for Superior Predictive Ability (SPA)**: Tests whether a benchmark strategy is outperformed by any alternative in a universe of candidate models.
+
+---
+
+## 4. Sequential & Adaptive Testing (Confidence Sequences & Best-Arm Racing)
+
+Fixed-horizon tools (DSR, Romano-Wolf, Hansen's SPA) evaluate historical backtests with a predetermined sample size $T$. When screening multiple candidate betting rules, feature variants, or models **prospectively in live paper/production trading**, continuous peeking and early stopping invalidate fixed-horizon $p$-values.
+
+- **Anytime-Valid Confidence Sequences & Best-Arm Racing**: Pair Bonferroni-corrected error rates ($\delta' = \alpha / (K - 1)$ across $K$ candidates) with anytime-valid confidence sequences (e.g., normal-mixture boundary $w(n) = \frac{\sigma}{n}\sqrt{(n + \rho)\ln\frac{n + \rho}{\rho\,\delta'^2}}$) and action-elimination racing (Even-Dar et al., 2006) to drop dominated candidates as soon as their upper bound falls below the leader's lower bound, stopping when remaining contenders fall within an indifference margin $\varepsilon$.
+- **Kurtosis-Calibrated Variance Bounds**: Heavy-tailed betting returns violate naive Gaussian assumptions; calibrate the sub-Gaussian variance parameter $\sigma$ conservatively from pilot/bootstrap null resampling of the highest-kurtosis candidate and widest gap SD rather than plugging in raw sample SD.
+- **Selection-Bias-Free Factor Effects**: When diagnosing which feature, trait, or filter drives performance across raced candidates, compute main effects **strictly from unpruned initial blocks** (before any candidate is eliminated) to avoid winner's-curse selection bias (see Makino & Sakai, 2026, [arXiv:2612.11008](https://arxiv.org/abs/2612.11008)).
