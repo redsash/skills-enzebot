@@ -58,6 +58,18 @@
         "append with promoted_rules removes matching rule_candidates from compiled INDEX.md without mutating prior JSONL lines",
         "eng_log.py validate --dir /tmp/eval-eng-log passes with 0 errors"
       ]
+    },
+    {
+      "id": 6,
+      "prompt": "Using --dir /tmp/eval-eng-log against a temporary git repo with .agents/rules/ already containing a managed rule from another machine (unknown source ID), write a verified/evergreen entry containing both a general repo rule and a globbed repo rule (globs: ['src/**/*.{ts,tsx}']), run sync-rules --max-rules 2 --promote-ledger, verify foreign-source preservation vs. known-entry pruning, and verify agy-start/agy-stop plus distill --id targeting.",
+      "expected_output": "sync-rules writes trigger: model_decision and trigger: glob managed rule files with normalized comma-separated globs, preserves the foreign-source bullet unless --prune-unknown-sources is passed, and promotes only written rules. agy-start records initial HEAD in state/session_heads.json and deduplicates against both main and glob managed rule files, while distill --id targets a single pending bookmark and cleans up ephemeral agy -p conversations.",
+      "files": [],
+      "assertions": [
+        "Managed model_decision and trigger: glob files are both created with normalized globs ('**/src/**/*.ts, **/src/**/*.tsx')",
+        "Foreign-source rule bullets remain intact during sync-rules without --prune-unknown-sources and are removed when --prune-unknown-sources is passed",
+        "agy-start records state/session_heads.json and skips repeating rules present in either managed rule file",
+        "eng_log.py distill --id <CONV_ID> --dry-run selects only the targeted bookmark with min-age defaulting to 0"
+      ]
     }
   ]
 }

@@ -34,8 +34,8 @@ An epistemic flight recorder and cross-project second-brain capture engine. Dist
   - `python3 scripts/eng_log.py query [--project X] [--tech X] [--text X] [--exclude-superseded] [--format markdown]`
   - `python3 scripts/eng_log.py stats [--project X] [--since YYYY-MM-DD] [--format markdown]`
   - `python3 scripts/eng_log.py validate [--dir DIR]`
-  - `python3 scripts/eng_log.py sync-rules [--project X] [--promote-ledger] [--dry-run]`
-  - `python3 scripts/eng_log.py distill [--max-sessions N] [--min-age-minutes N] [--sync-rules] [--promote-ledger] [--notify-discord] [--dry-run]`
+  - `python3 scripts/eng_log.py sync-rules [--project X] [--max-rules N] [--promote-ledger] [--dry-run]`
+  - `python3 scripts/eng_log.py distill [--id CONV_ID]... [--max-sessions N] [--min-age-minutes N] [--sync-rules] [--promote-ledger] [--notify-discord] [--dry-run]`
 
 *(Default store: `$ENGINEERING_LOG_DIR` or `~/engineering-log/`. Pass `--dir <path>` to target a repo-local or custom store.)*
 
@@ -115,10 +115,10 @@ Re-run without `--dry-run` (or use `append --id <ENTRY_ID>` when adding mileston
   ```
 - **Pending Session Catch-Up**: Run `eng_log.py hook --mode pending-list` and distill worthwhile bookmarked sessions, or delete dismissed `.json` stubs in `pending/`.
 - **Closed Self-Learning Loop (`agy-stop` → `distill` → `sync-rules` → adaptive `agy-start`)**:
-  - Passive `Stop` hook (`eng_log.py hook --mode agy-stop`) bookmarks substantive sessions into `pending/` at zero LLM token cost (workflows can enqueue dossiers via `eng_log.py hook --mode artifact-bookmark`).
-  - Scheduled `eng_log.py distill --max-sessions 5 --min-age-minutes 30 --sync-rules --promote-ledger` runs headless `agy -p` with `ENGINEERING_LOG_HOOK_SKIP=1`, closes resolved `open_threads`, skips trivial chats, and tracks processed IDs in `state/processed_convs.json`.
-  - `eng_log.py sync-rules --promote-ledger` graduates verified+evergreen or recurring non-hypothesis rules into managed `trigger: model_decision` files (`.agents/rules/engineering-log-guardrails.md` and `~/.gemini/config/rules/engineering-log-global-guardrails.md`), prunes rules whose source entries are superseded or ephemeral, and records `promoted_rules` addenda.
-  - Adaptive `agy-start` injects ungraduated guardrails, dead-end traps, latest belief deltas, and fresh open threads with decay/cooldown (`state/recall_state.json`) and deduplication against managed rule files.
+  - Passive `Stop` hook (`eng_log.py hook --mode agy-stop`) bookmarks substantive sessions into `pending/` at zero LLM token cost, using `state/session_heads.json` (captured on `agy-start`) and `git_snapshot` to preserve exact single-turn commit ranges and avoid overnight git drift (workflows can enqueue dossiers via `eng_log.py hook --mode artifact-bookmark`).
+  - Scheduled `eng_log.py distill --max-sessions 5 --min-age-minutes 30 --sync-rules --promote-ledger` (or targeted `--id <CONV_ID>`) runs headless `agy -p` with `ENGINEERING_LOG_HOOK_SKIP=1`, cleans up ephemeral `agy -p` conversations via `agy conversations clean --yes`, closes resolved `open_threads`, skips trivial chats, and tracks processed IDs in `state/processed_convs.json`.
+  - `eng_log.py sync-rules --promote-ledger` graduates verified+evergreen or recurring non-hypothesis rules into managed `trigger: model_decision` files (`.agents/rules/engineering-log-guardrails.md`, `~/.gemini/config/rules/engineering-log-global-guardrails.md`) and `trigger: glob` files (`engineering-log-glob-*.md`, `engineering-log-global-glob-*.md`) up to `--max-rules` (default `25`) and `22 KB` per file, prunes rules whose source entries are superseded or ephemeral, and records `promoted_rules` addenda.
+  - Adaptive `agy-start` records initial session `HEAD` into `state/session_heads.json`, injects ungraduated guardrails, dead-end traps, latest belief deltas, and fresh open threads with decay/cooldown (`state/recall_state.json`), skips internal `[AGY_CONVERSATIONS_DIGEST]` / `[engineering-log-distill]` prompts, and deduplicates against all managed rule files (both `model_decision` and `glob`).
 
 ---
 

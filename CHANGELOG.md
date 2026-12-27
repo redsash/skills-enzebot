@@ -4,6 +4,23 @@ All notable changes to `skills-enzebot` are documented in this file. The format 
 
 ---
 
+## [2026-12-27] — Engineering Log Hardening & Multi-Machine Rule Sync
+
+Hardened `engineering-log`'s closed self-learning loop (`agy-start` → `agy-stop` → `distill` → `sync-rules`), aligned all subcommands with `skill-architect`'s `--help`-first contract, and prevented unsynced machines from clobbering each other's committed repo guardrails.
+
+### Added
+- **Multi-machine rule preservation (`sync-rules`)**: Preserves bullets in auto-managed rule files whose `source` entry ID is absent from the local store unless `--prune-unknown-sources` is explicitly passed.
+- **End-to-end `trigger: glob` graduation**: Graduates `rule_candidates[].globs` into normalized comma-separated Antigravity `trigger: glob` files (`engineering-log-glob-*.md` / `engineering-log-global-glob-*.md`) with `--max-rules` (default `25`), `22,000`-byte cap, overflow accounting, stale file pruning, and `agy-start` deduplication.
+- **Session HEAD tracking & git snapshot isolation**: `agy-start` records initial `HEAD` in `state/session_heads.json`; `agy-stop`, `artifact-bookmark`, and `session-end` freeze `git_snapshot` so nightly `distill` never contaminates entries with next-morning repo state.
+- **On-demand `distill --id` & richer evidence**: Added repeatable `--id <CONV_ID>` (defaulting `--min-age-minutes` to `0`), mutual `[AGY_CONVERSATIONS_DIGEST]` skip guard, ephemeral `agy -p` cleanup via `agy conversations clean --yes`, `transcript_full.jsonl` upgrades with tool/file summaries, existing guardrail deduplication context, and optional `agy-conversations` `store.json` annotation enrichment.
+- **Evals & regression tests**: Added eval #6 in `engineering-log/evals/evals.json` and 5 regression tests in `tests/test_repo.py` (including foreign-source preservation).
+
+### Changed
+- **`engineering-log/scripts/eng_log.py`**: Fixed `distill` `"processed"` count for multiple `append_only` stubs and added `Examples:` epilogs to `init`, `rebuild-index`, `validate`, and `hook`.
+- **`engineering-log/SKILL.md`, `references/schema.md`, `references/harness-hooks.md`**: Documented `session_heads.json`, `trigger: glob` rules, `--max-rules`, `--prune-unknown-sources`, `--id`, ephemeral cleanup, and `store.json` enrichment.
+
+---
+
 ## [2026-12-27] — Research-Driven Skill Improvements (`arXiv:2612.11008v1`)
 
 Applied empirical multi-agent persona, anti-anchoring, and adaptive sequential-evaluation findings from **Makino & Sakai (Toyota Central R&D Labs., Dec 2026)**, *Optimizing LLM Personas for the Two-Agent Divergent Association Task* ([HTML](https://arxiv.org/html/2612.11008v1) | [Abstract](https://arxiv.org/abs/2612.11008)).

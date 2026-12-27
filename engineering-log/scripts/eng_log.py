@@ -28,6 +28,7 @@ Usage:
 
 import argparse
 import getpass
+import hashlib
 import json
 import os
 import re
@@ -202,9 +203,19 @@ INLINE_JSON_SECRET_RE = re.compile(
 
 
 MANAGED_RULE_MARKER = "AUTO-MANAGED BY engineering-log (eng_log.py sync-rules)"
-REPO_GUARDRAILS_REL = ".agents/rules/engineering-log-guardrails.md"
+REPO_RULES_DIR_REL = ".agents/rules"
+REPO_GUARDRAILS_NAME = "engineering-log-guardrails.md"
+REPO_GUARDRAILS_REL = f"{REPO_RULES_DIR_REL}/{REPO_GUARDRAILS_NAME}"
+REPO_GLOB_PREFIX = "engineering-log-glob-"
 GLOBAL_GUARDRAILS_NAME = "engineering-log-global-guardrails.md"
+GLOBAL_GLOB_PREFIX = "engineering-log-global-glob-"
+DEFAULT_MAX_RULES = 25
+MAX_RULE_FILE_BYTES = 22000
 DISTILL_PROMPT_PREFIX = "[engineering-log-distill]"
+INTERNAL_HOOK_SKIP_PREFIXES = (
+    DISTILL_PROMPT_PREFIX,
+    "[AGY_CONVERSATIONS_DIGEST]",
+)
 MAX_DISCORD_CONTENT = 1900
 DISCORD_API_BASE = "https://discord.com/api/v10"
 DISCORD_USER_AGENT = "DiscordBot (engineering-log, 1.0)"
@@ -251,11 +262,11 @@ def _save_json_state(path: Path, data: Dict[str, Any]) -> None:
 
 
 def _hook_should_skip(payload: Dict[str, Any]) -> bool:
-    """Guard against recursive hook firing during headless distillation."""
+    """Guard against recursive hook firing during headless distillation or internal digests."""
     if os.environ.get("ENGINEERING_LOG_HOOK_SKIP", "").strip().lower() in ("1", "true", "yes"):
         return True
-    last_input = str(payload.get("lastUserInput") or "").lstrip()
-    return last_input.startswith(DISTILL_PROMPT_PREFIX)
+    last_input = str(payload.get("lastUserInput") or payload.get("prompt") or "").lstrip()
+    return any(last_input.startswith(prefix) for prefix in INTERNAL_HOOK_SKIP_PREFIXES)
 
 
 def _normalize_rule_key(text: str) -> str:
@@ -263,19 +274,170 @@ def _normalize_rule_key(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "").strip().lower())
 
 
-def _extract_managed_rule_keys(path: Path) -> set:
-    """Extract normalized rule strings already present in a managed guardrails Markdown file."""
+def _extract_managed_rule_lines(path: Path) -> List[str]:
+    """Extract raw rule strings already present in a managed guardrails Markdown file."""
     if not path.is_file():
-        return set()
-    keys = set()
+        return []
+    rules: List[str] = []
     try:
         for line in path.read_text(encoding="utf-8").splitlines():
             match = re.match(r"^\s*-\s+\*\*(.+?)\*\*(?:\s+—|\s+_\(|$)", line)
             if match:
-                keys.add(_normalize_rule_key(match.group(1)))
+                raw = match.group(1).strip()
+                if raw:
+                    rules.append(raw)
     except Exception as exc:
         sys.stderr.write(f"Warning: failed to parse managed rule file {path}: {exc}\n")
-    return keys
+    return rules
+
+
+def _extract_foreign_managed_rule_bullets(
+    path: Path, known_entry_ids: set
+) -> List[Tuple[str, str]]:
+    """Return (normalized_rule_key, full_bullet_line) for bullets whose source ID is absent locally."""
+    if not path.is_file():
+        return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except Exception as exc:
+        sys.stderr.write(f"Warning: failed to read managed rule file {path}: {exc}\n")
+        return []
+    if MANAGED_RULE_MARKER not in text:
+        return []
+    preserved: List[Tuple[str, str]] = []
+    bullet_re = re.compile(r"^\s*-\s+\*\*(.+?)\*\*.*_\(source:\s*`([A-Za-z0-9-]+)`,")
+    for line in text.splitlines():
+        match = bullet_re.match(line)
+        if not match:
+            continue
+        rule_txt = match.group(1).strip()
+        src_id = match.group(2).strip()
+        if rule_txt and src_id not in known_entry_ids:
+            preserved.append((_normalize_rule_key(rule_txt), line.strip()))
+    return preserved
+
+
+def _extract_managed_frontmatter_globs(path: Path) -> Optional[str]:
+    """Extract the globs string from a managed trigger: glob rule file's YAML frontmatter."""
+    if not path.is_file():
+        return None
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except Exception as exc:
+        sys.stderr.write(f"Warning: failed to read managed glob file {path}: {exc}\n")
+        return None
+    if not lines or lines[0].strip() != "---":
+        return None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        match = re.match(r"^globs:\s*(.+)$", line.strip())
+        if match:
+            raw_val = match.group(1).strip()
+            try:
+                parsed = json.loads(raw_val)
+                if isinstance(parsed, str) and parsed.strip():
+                    return parsed.strip()
+            except ValueError:
+                cleaned = raw_val.strip("'\"")
+                if cleaned:
+                    return cleaned
+    return None
+
+
+def _extract_managed_rule_keys(path: Path) -> set:
+    """Extract normalized rule strings already present in a managed guardrails Markdown file."""
+    return {_normalize_rule_key(r) for r in _extract_managed_rule_lines(path)}
+
+
+def _extract_managed_rule_texts_in_dir(
+    rules_dir: Path, main_name: str, glob_prefix: str
+) -> List[str]:
+    """Collect deduplicated rule texts from a main managed rule file and managed glob rule files."""
+    if not rules_dir.is_dir():
+        return []
+    paths: List[Path] = []
+    main_path = rules_dir / main_name
+    if main_path.is_file():
+        paths.append(main_path)
+    paths.extend(sorted(rules_dir.glob(f"{glob_prefix}*.md")))
+    seen: set = set()
+    out: List[str] = []
+    for p in paths:
+        for r in _extract_managed_rule_lines(p):
+            key = _normalize_rule_key(r)
+            if key and key not in seen:
+                seen.add(key)
+                out.append(r)
+    return out
+
+
+def _extract_managed_rule_keys_in_dir(
+    rules_dir: Path, main_name: str, glob_prefix: str
+) -> set:
+    """Collect normalized rule keys across a main managed rule file and managed glob rule files."""
+    return {
+        _normalize_rule_key(r)
+        for r in _extract_managed_rule_texts_in_dir(rules_dir, main_name, glob_prefix)
+    }
+
+
+def _expand_glob_braces(pattern: str) -> List[str]:
+    """Expand simple {a,b,c} brace groups iteratively (capped at 32 expansions per pattern)."""
+    items = [pattern]
+    while any("{" in item and "}" in item for item in items):
+        next_items: List[str] = []
+        expanded_any = False
+        for item in items:
+            match = re.search(r"\{([^{}]+)\}", item)
+            if not match:
+                next_items.append(item)
+                continue
+            expanded_any = True
+            prefix = item[: match.start()]
+            suffix = item[match.end() :]
+            alts = [alt.strip() for alt in match.group(1).split(",") if alt.strip()]
+            if not alts:
+                next_items.append(prefix + suffix)
+                continue
+            for alt in alts:
+                next_items.append(prefix + alt + suffix)
+                if len(next_items) >= 32:
+                    break
+            if len(next_items) >= 32:
+                break
+        items = next_items[:32]
+        if not expanded_any:
+            break
+    return items
+
+
+def _normalize_antigravity_globs(globs: List[str]) -> str:
+    """Normalize rule_candidates[].globs into Antigravity's comma-separated glob string."""
+    normalized: List[str] = []
+    seen: set = set()
+    for raw in globs or []:
+        if not isinstance(raw, str):
+            continue
+        pat = raw.strip()
+        if not pat:
+            continue
+        for exp in _expand_glob_braces(pat):
+            cleaned = exp.strip()
+            if not cleaned:
+                continue
+            if not cleaned.startswith("/") and not cleaned.startswith("*"):
+                cleaned = f"**/{cleaned}"
+            if cleaned not in seen:
+                seen.add(cleaned)
+                normalized.append(cleaned)
+    return ", ".join(normalized)
+
+
+def _glob_rule_filename(prefix: str, norm_globs: str) -> str:
+    """Return a deterministic managed filename for a normalized glob group."""
+    digest = hashlib.sha1(norm_globs.encode("utf-8")).hexdigest()[:6]
+    return f"{prefix}{sanitize_slug(norm_globs, max_len=28)}-{digest}.md"
 
 
 def resolve_store_dir(dir_arg: Optional[str]) -> Path:
@@ -2989,12 +3151,14 @@ def _analyze_transcript_signals(transcript_path: Optional[str]) -> Dict[str, Any
         "tool_steps": 0,
         "first_user_input": None,
         "model": None,
+        "models_used": [],
     }
     if not transcript_path:
         return signals
     path = Path(transcript_path).expanduser()
     if not path.is_file():
         return signals
+    seen_models: set = set()
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as handle:
             for raw_line in handle:
@@ -3020,8 +3184,14 @@ def _analyze_transcript_signals(transcript_path: Optional[str]) -> Dict[str, Any
                 ec = rec.get("exit_code")
                 if (isinstance(ec, int) and ec != 0) or rec.get("status") == "ERROR":
                     signals["error_count"] += 1
-                if not signals["model"] and isinstance(rec.get("model"), str) and rec["model"].strip():
-                    signals["model"] = rec["model"].strip()
+                raw_model = rec.get("model")
+                if isinstance(raw_model, str) and raw_model.strip():
+                    m_clean = raw_model.strip()
+                    if not signals["model"]:
+                        signals["model"] = m_clean
+                    if m_clean not in seen_models:
+                        seen_models.add(m_clean)
+                        signals["models_used"].append(m_clean)
     except Exception as exc:
         sys.stderr.write(f"Warning: failed to inspect transcript {path}: {exc}\n")
     return signals
@@ -3063,6 +3233,31 @@ def cmd_hook(args: argparse.Namespace) -> Dict[str, Any]:
         max_repeats = max(0, int(getattr(args, "max_repeats", 5)))
         no_state = bool(getattr(args, "no_state", False))
 
+        conv_id = str(payload.get("conversationId") or "").strip()
+        if not no_state and conv_id and git_info.get("head_commit"):
+            heads_path = store_dir / "state" / "session_heads.json"
+            heads_state = _load_json_state(heads_path, {"sessions": {}})
+            sessions_map = heads_state.get("sessions")
+            if not isinstance(sessions_map, dict):
+                sessions_map = {}
+                heads_state["sessions"] = sessions_map
+            if conv_id not in sessions_map:
+                sessions_map[conv_id] = {
+                    "start_head_commit": git_info["head_commit"],
+                    "branch": git_info.get("branch"),
+                    "cwd": str(cwd),
+                    "started_at": now.isoformat(),
+                }
+                if len(sessions_map) > 200:
+                    trimmed = sorted(
+                        sessions_map.items(),
+                        key=lambda kv: (kv[1] or {}).get("started_at", "")
+                        if isinstance(kv[1], dict)
+                        else "",
+                    )[-200:]
+                    heads_state["sessions"] = dict(trimmed)
+                _save_json_state(heads_path, heads_state)
+
         recall_path = store_dir / "state" / "recall_state.json"
         recall_state = _load_json_state(recall_path, {"entries": {}})
         recall_entries = recall_state.get("entries")
@@ -3070,11 +3265,15 @@ def cmd_hook(args: argparse.Namespace) -> Dict[str, Any]:
             recall_entries = {}
             recall_state["entries"] = recall_entries
 
-        managed_repo_keys = _extract_managed_rule_keys(repo_root / REPO_GUARDRAILS_REL)
+        managed_repo_keys = _extract_managed_rule_keys_in_dir(
+            repo_root / REPO_RULES_DIR_REL, REPO_GUARDRAILS_NAME, REPO_GLOB_PREFIX
+        )
         managed_global_keys = set()
         if store_dir == resolve_store_dir(None):
-            managed_global_keys = _extract_managed_rule_keys(
-                Path.home() / ".gemini" / "config" / "rules" / GLOBAL_GUARDRAILS_NAME
+            managed_global_keys = _extract_managed_rule_keys_in_dir(
+                Path.home() / ".gemini" / "config" / "rules",
+                GLOBAL_GUARDRAILS_NAME,
+                GLOBAL_GLOB_PREFIX,
             )
 
         project_entries: List[Dict[str, Any]] = []
@@ -3332,12 +3531,19 @@ def cmd_hook(args: argparse.Namespace) -> Dict[str, Any]:
         if stub_path.is_file():
             existing_stub = _load_json_state(stub_path, {})
 
+        session_head_commit: Optional[str] = None
+        if store_dir.exists():
+            heads_state = _load_json_state(store_dir / "state" / "session_heads.json", {"sessions": {}})
+            sess_entry = (heads_state.get("sessions") or {}).get(conv_id)
+            if isinstance(sess_entry, dict) and isinstance(sess_entry.get("start_head_commit"), str):
+                session_head_commit = sess_entry["start_head_commit"].strip() or None
+
         min_steps = args.min_steps if args.min_steps is not None else 10
-        start_head = existing_stub.get("start_head_commit") or git_info.get("head_commit")
+        start_head = existing_stub.get("start_head_commit") or session_head_commit or git_info.get("head_commit")
         head_changed = bool(
-            existing_stub.get("start_head_commit")
+            start_head
             and git_info.get("head_commit")
-            and git_info.get("head_commit") != existing_stub.get("start_head_commit")
+            and git_info.get("head_commit") != start_head
         )
         is_substantive = (
             signals["steps"] >= min_steps
@@ -3362,8 +3568,10 @@ def cmd_hook(args: argparse.Namespace) -> Dict[str, Any]:
             "branch": git_info.get("branch"),
             "start_head_commit": start_head,
             "head_commit": git_info.get("head_commit"),
+            "git_snapshot": git_info if git_info.get("is_git") else None,
             "transcript_path": payload.get("transcriptPath") or payload.get("transcript_path"),
             "model": payload.get("modelName") or payload.get("model") or signals.get("model"),
+            "models_used": signals.get("models_used") or [],
             "first_user_input": existing_stub.get("first_user_input") or signals.get("first_user_input"),
             "last_user_input": payload.get("lastUserInput") or payload.get("prompt"),
             "signals": {
@@ -3423,6 +3631,7 @@ def cmd_hook(args: argparse.Namespace) -> Dict[str, Any]:
             ),
             "branch": git_info.get("branch"),
             "head_commit": git_info.get("head_commit"),
+            "git_snapshot": git_info if git_info.get("is_git") else None,
             "retry_count": 0,
         }
         scrubbed_stub, _ = scrub_value(stub)
@@ -3510,6 +3719,7 @@ def cmd_hook(args: argparse.Namespace) -> Dict[str, Any]:
             "repo": git_info.get("repo"),
             "branch": git_info.get("branch"),
             "head_commit": git_info.get("head_commit"),
+            "git_snapshot": git_info if git_info.get("is_git") else None,
             "transcript_path": payload.get("transcriptPath") or payload.get("transcript_path"),
             "model": payload.get("modelName") or payload.get("model"),
             "last_user_input": payload.get("lastUserInput") or payload.get("prompt"),
@@ -3526,11 +3736,12 @@ def cmd_hook(args: argparse.Namespace) -> Dict[str, Any]:
 
 
 def select_graduated_rules(
-    state: Dict[str, Any], min_recurrence: int = 2
+    state: Dict[str, Any], min_recurrence: int = 2, max_rules: int = DEFAULT_MAX_RULES
 ) -> Dict[str, Any]:
     """Select eligible repo and global rules from active non-superseded, non-ephemeral entries."""
     buckets: Dict[Tuple[str, str], Dict[str, Dict[str, Any]]] = defaultdict(dict)
     min_rec = max(1, int(min_recurrence))
+    cap = max(1, int(max_rules))
 
     for ent in state.get("ordered_entries", []):
         if ent.get("_superseded_by"):
@@ -3609,7 +3820,7 @@ def select_graduated_rules(
                 if ts and ts not in rec["topics"]:
                     rec["topics"].append(ts)
 
-    def _finalize(rule_map: Dict[str, Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _finalize(rule_map: Dict[str, Dict[str, Any]]) -> Tuple[List[Dict[str, Any]], int]:
         eligible: List[Dict[str, Any]] = []
         for rec in rule_map.values():
             recurrence = len(rec["source_entries"])
@@ -3626,23 +3837,37 @@ def select_graduated_rules(
             ),
             reverse=True,
         )
-        return eligible[:12]
+        return eligible[:cap], max(0, len(eligible) - cap)
 
     repo_rules_by_project: Dict[str, List[Dict[str, Any]]] = {}
+    repo_overflow_by_project: Dict[str, int] = {}
     for (scope, proj), rmap in sorted(buckets.items()):
         if scope == "repo":
-            chosen = _finalize(rmap)
+            chosen, overflow = _finalize(rmap)
             if chosen:
                 repo_rules_by_project[proj] = chosen
-    global_rules = _finalize(buckets.get(("global", "global"), {}))
+                if overflow > 0:
+                    repo_overflow_by_project[proj] = overflow
+    global_rules, global_overflow = _finalize(buckets.get(("global", "global"), {}))
     return {
         "repo_rules_by_project": repo_rules_by_project,
+        "repo_overflow_by_project": repo_overflow_by_project,
         "global_rules": global_rules,
+        "global_overflow": global_overflow,
     }
 
 
-def render_managed_rules_markdown(label: str, rules: List[Dict[str, Any]], is_global: bool) -> str:
-    """Render an Antigravity modular rule file with valid trigger: model_decision frontmatter."""
+def _render_managed_rules_with_cap(
+    label: str,
+    rules: List[Dict[str, Any]],
+    is_global: bool,
+    *,
+    globs_str: Optional[str] = None,
+    overflow_count: int = 0,
+    max_bytes: int = MAX_RULE_FILE_BYTES,
+    extra_preserved_bullets: Optional[List[str]] = None,
+) -> Tuple[str, List[Dict[str, Any]], int]:
+    """Render an Antigravity managed rule file (model_decision or glob) capped at max_bytes."""
     topics: List[str] = []
     for r in rules:
         for t in r.get("topics") or []:
@@ -3654,36 +3879,110 @@ def render_managed_rules_markdown(label: str, rules: List[Dict[str, Any]], is_gl
             break
     topic_str = ", ".join(topics) if topics else "general engineering"
     scope_phrase = "all repos" if is_global else label
-    desc = (
-        f"Auto-graduated engineering guardrails for {scope_phrase} from engineering-log "
-        f"covering {topic_str}. Apply when editing, debugging, or auditing matching workflows."
-    )
     heading = "Global" if is_global else f"`{label}`"
-    lines = [
-        "---",
-        "trigger: model_decision",
-        f"description: {json.dumps(desc, ensure_ascii=False)}",
-        "---",
-        "",
-        f"<!-- {MANAGED_RULE_MARKER}. Do not hand-edit; update via /engineering-log or append. -->",
-        "",
-        f"# Learned Guardrails: {heading}",
-        "",
-        f"> Synced from `~/engineering-log` ({len(rules)} active rules; superseded/ephemeral rules are pruned automatically).",
-        "",
-    ]
+
+    if globs_str:
+        frontmatter = [
+            "---",
+            "trigger: glob",
+            f"globs: {json.dumps(globs_str, ensure_ascii=False)}",
+            "---",
+        ]
+        title_line = f"# Learned Glob Guardrails: {heading} (`{globs_str}`)"
+    else:
+        desc = (
+            f"Auto-graduated engineering guardrails for {scope_phrase} from engineering-log "
+            f"covering {topic_str}. Apply when editing, debugging, or auditing matching workflows."
+        )
+        frontmatter = [
+            "---",
+            "trigger: model_decision",
+            f"description: {json.dumps(desc, ensure_ascii=False)}",
+            "---",
+        ]
+        title_line = f"# Learned Guardrails: {heading}"
+
+    def _build_header(included_count: int, total_omitted: int) -> List[str]:
+        if total_omitted > 0:
+            total_active = included_count + total_omitted
+            count_note = (
+                f"showing {included_count} of {total_active} active rules; "
+                f"overflow omitted to stay within context budget"
+            )
+        else:
+            count_note = f"{included_count} active rules; superseded/ephemeral rules are pruned automatically"
+        return frontmatter + [
+            "",
+            f"<!-- {MANAGED_RULE_MARKER}. Do not hand-edit; update via /engineering-log or append. -->",
+            "",
+            title_line,
+            "",
+            f"> Synced from `~/engineering-log` ({count_note}).",
+            "",
+        ]
+
+    preserved_list = list(extra_preserved_bullets or [])
+    total_candidates = len(rules) + len(preserved_list)
+    included_rules: List[Dict[str, Any]] = []
+    bullet_lines: List[str] = []
     for r in rules:
         rule_txt = r["rule"].strip()
         rat = (r.get("rationale") or "").strip()
         src = r["source_entries"][0]
         seen = r["recurrence"]
         meta = f"_(source: `{src}`, {r['best_confidence']}/{r['best_shelf_life']}, seen {seen}x)_"
-        if rat:
-            lines.append(f"- **{rule_txt}** — {rat} {meta}")
+        bullet = f"- **{rule_txt}** — {rat} {meta}" if rat else f"- **{rule_txt}** {meta}"
+        next_count = len(bullet_lines) + 1
+        candidate_lines = _build_header(
+            next_count, overflow_count + (total_candidates - next_count)
+        ) + bullet_lines + [bullet, ""]
+        if len("\n".join(candidate_lines).encode("utf-8")) <= max_bytes or not bullet_lines:
+            included_rules.append(r)
+            bullet_lines.append(bullet)
         else:
-            lines.append(f"- **{rule_txt}** {meta}")
-    lines.append("")
-    return "\n".join(lines)
+            break
+
+    for p_bullet in preserved_list:
+        if len(included_rules) < len(rules):
+            break
+        next_count = len(bullet_lines) + 1
+        candidate_lines = _build_header(
+            next_count, overflow_count + (total_candidates - next_count)
+        ) + bullet_lines + [p_bullet, ""]
+        if len("\n".join(candidate_lines).encode("utf-8")) <= max_bytes or not bullet_lines:
+            bullet_lines.append(p_bullet)
+        else:
+            break
+
+    byte_trimmed = total_candidates - len(bullet_lines)
+    if byte_trimmed > 0:
+        sys.stderr.write(
+            f"Warning: trimmed {byte_trimmed} rule(s) from managed rule file for {scope_phrase} "
+            f"to stay within {max_bytes} bytes.\n"
+        )
+    content = "\n".join(
+        _build_header(len(bullet_lines), overflow_count + byte_trimmed) + bullet_lines + [""]
+    )
+    return content, included_rules, byte_trimmed
+
+
+def render_managed_rules_markdown(
+    label: str,
+    rules: List[Dict[str, Any]],
+    is_global: bool,
+    *,
+    globs_str: Optional[str] = None,
+    overflow_count: int = 0,
+) -> str:
+    """Render an Antigravity modular rule file with valid trigger frontmatter."""
+    content, _included, _trimmed = _render_managed_rules_with_cap(
+        label,
+        rules,
+        is_global,
+        globs_str=globs_str,
+        overflow_count=overflow_count,
+    )
+    return content
 
 
 def _discover_project_repo_roots(
@@ -3741,6 +4040,216 @@ def _sync_managed_rule_file(
     return "created"
 
 
+def _sync_scope_rule_files(
+    *,
+    scope: str,
+    project: str,
+    rules_dir: Path,
+    main_name: str,
+    glob_prefix: str,
+    rules: List[Dict[str, Any]],
+    overflow_count: int,
+    dry_run: bool,
+    promotions_by_entry: Dict[str, List[str]],
+    known_entry_ids: set,
+    prune_unknown_sources: bool = False,
+) -> Tuple[List[Dict[str, Any]], int]:
+    """Sync one scope's model_decision file and trigger: glob files, preserving foreign-source rules by default."""
+    is_global = scope == "global"
+    general_rules: List[Dict[str, Any]] = []
+    glob_groups: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    for r in rules:
+        norm_globs = _normalize_antigravity_globs(r.get("globs") or [])
+        if norm_globs:
+            glob_groups[norm_globs].append(r)
+        else:
+            general_rules.append(r)
+
+    actions: List[Dict[str, Any]] = []
+    byte_trimmed_total = 0
+
+    def _record_promotions(included: List[Dict[str, Any]], status: str) -> None:
+        if status in ("created", "updated", "unchanged") and included:
+            for r in included:
+                for eid, rtxt in r["unpromoted_entries"].items():
+                    if rtxt not in promotions_by_entry[eid]:
+                        promotions_by_entry[eid].append(rtxt)
+
+    def _count_rendered_bullets(md_text: str) -> int:
+        return sum(1 for ln in md_text.splitlines() if ln.startswith("- **"))
+
+    main_path = rules_dir / main_name
+    main_foreign = (
+        []
+        if prune_unknown_sources
+        else _extract_foreign_managed_rule_bullets(main_path, known_entry_ids)
+    )
+    local_general_keys = {_normalize_rule_key(r["rule"]) for r in general_rules}
+    main_extra_bullets = [b for k, b in main_foreign if k not in local_general_keys]
+
+    if general_rules:
+        content, included, byte_trimmed = _render_managed_rules_with_cap(
+            project,
+            general_rules,
+            is_global=is_global,
+            overflow_count=overflow_count if not glob_groups else 0,
+            extra_preserved_bullets=main_extra_bullets,
+        )
+        byte_trimmed_total += byte_trimmed
+        status = _sync_managed_rule_file(main_path, content, dry_run=dry_run)
+        actions.append(
+            {
+                "scope": scope,
+                "project": project,
+                "path": str(main_path),
+                "trigger": "model_decision",
+                "rule_count": _count_rendered_bullets(content),
+                "status": status,
+            }
+        )
+        _record_promotions(included, status)
+    elif main_extra_bullets:
+        existing_main_count = len(_extract_managed_rule_lines(main_path))
+        if len(main_extra_bullets) == existing_main_count:
+            actions.append(
+                {
+                    "scope": scope,
+                    "project": project,
+                    "path": str(main_path),
+                    "trigger": "model_decision",
+                    "rule_count": len(main_extra_bullets),
+                    "status": "unchanged",
+                }
+            )
+        else:
+            content, _included, byte_trimmed = _render_managed_rules_with_cap(
+                project,
+                [],
+                is_global=is_global,
+                extra_preserved_bullets=main_extra_bullets,
+            )
+            byte_trimmed_total += byte_trimmed
+            status = _sync_managed_rule_file(main_path, content, dry_run=dry_run)
+            actions.append(
+                {
+                    "scope": scope,
+                    "project": project,
+                    "path": str(main_path),
+                    "trigger": "model_decision",
+                    "rule_count": _count_rendered_bullets(content),
+                    "status": status,
+                }
+            )
+    else:
+        status = _sync_managed_rule_file(main_path, None, dry_run=dry_run)
+        if status == "pruned" or not glob_groups:
+            actions.append(
+                {
+                    "scope": scope,
+                    "project": project,
+                    "path": str(main_path),
+                    "trigger": "model_decision",
+                    "rule_count": 0,
+                    "status": status,
+                }
+            )
+
+    desired_glob_names: set = set()
+    for norm_globs in sorted(glob_groups.keys()):
+        g_rules = glob_groups[norm_globs]
+        fname = _glob_rule_filename(glob_prefix, norm_globs)
+        desired_glob_names.add(fname)
+        g_path = rules_dir / fname
+        g_foreign = (
+            []
+            if prune_unknown_sources
+            else _extract_foreign_managed_rule_bullets(g_path, known_entry_ids)
+        )
+        local_g_keys = {_normalize_rule_key(r["rule"]) for r in g_rules}
+        g_extra_bullets = [b for k, b in g_foreign if k not in local_g_keys]
+        content, included, byte_trimmed = _render_managed_rules_with_cap(
+            project,
+            g_rules,
+            is_global=is_global,
+            globs_str=norm_globs,
+            extra_preserved_bullets=g_extra_bullets,
+        )
+        byte_trimmed_total += byte_trimmed
+        status = _sync_managed_rule_file(g_path, content, dry_run=dry_run)
+        actions.append(
+            {
+                "scope": scope,
+                "project": project,
+                "path": str(g_path),
+                "trigger": "glob",
+                "globs": norm_globs,
+                "rule_count": _count_rendered_bullets(content),
+                "status": status,
+            }
+        )
+        _record_promotions(included, status)
+
+    if rules_dir.is_dir():
+        for stale_path in sorted(rules_dir.glob(f"{glob_prefix}*.md")):
+            if stale_path.name in desired_glob_names:
+                continue
+            s_foreign = (
+                []
+                if prune_unknown_sources
+                else _extract_foreign_managed_rule_bullets(stale_path, known_entry_ids)
+            )
+            if s_foreign:
+                s_bullets = [b for _, b in s_foreign]
+                existing_s_count = len(_extract_managed_rule_lines(stale_path))
+                if len(s_bullets) == existing_s_count:
+                    actions.append(
+                        {
+                            "scope": scope,
+                            "project": project,
+                            "path": str(stale_path),
+                            "trigger": "glob",
+                            "rule_count": len(s_bullets),
+                            "status": "unchanged",
+                        }
+                    )
+                else:
+                    existing_globs = _extract_managed_frontmatter_globs(stale_path)
+                    content, _included, byte_trimmed = _render_managed_rules_with_cap(
+                        project,
+                        [],
+                        is_global=is_global,
+                        globs_str=existing_globs,
+                        extra_preserved_bullets=s_bullets,
+                    )
+                    byte_trimmed_total += byte_trimmed
+                    p_status = _sync_managed_rule_file(stale_path, content, dry_run=dry_run)
+                    actions.append(
+                        {
+                            "scope": scope,
+                            "project": project,
+                            "path": str(stale_path),
+                            "trigger": "glob",
+                            "rule_count": _count_rendered_bullets(content),
+                            "status": p_status,
+                        }
+                    )
+                continue
+            p_status = _sync_managed_rule_file(stale_path, None, dry_run=dry_run)
+            if p_status == "pruned":
+                actions.append(
+                    {
+                        "scope": scope,
+                        "project": project,
+                        "path": str(stale_path),
+                        "trigger": "glob",
+                        "rule_count": 0,
+                        "status": p_status,
+                    }
+                )
+
+    return actions, byte_trimmed_total
+
+
 def _run_sync_rules(
     store_dir: Path,
     project_filter: Optional[str] = None,
@@ -3748,24 +4257,29 @@ def _run_sync_rules(
     global_rules_dir: Optional[str] = None,
     no_global: bool = False,
     min_recurrence: int = 2,
+    max_rules: int = DEFAULT_MAX_RULES,
     create_agents_dir: bool = False,
     promote_ledger: bool = False,
+    prune_unknown_sources: bool = False,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
     """Graduate eligible rules to repo/global Antigravity files, prune stale ones, and optionally promote."""
     state = load_ledger_state(store_dir) if store_dir.exists() else {"ordered_entries": [], "entries_by_id": {}}
-    selected = select_graduated_rules(state, min_recurrence=min_recurrence)
+    known_entry_ids = set(state.get("entries_by_id", {}).keys())
+    selected = select_graduated_rules(state, min_recurrence=min_recurrence, max_rules=max_rules)
     repo_roots = _discover_project_repo_roots(state, project_filter, repo_root_override)
     pf = sanitize_slug(project_filter, max_len=64) if project_filter else None
 
     file_actions: List[Dict[str, Any]] = []
     promotions_by_entry: Dict[str, List[str]] = defaultdict(list)
+    total_overflow = 0
 
     all_projects = sorted(set(repo_roots.keys()) | set(selected["repo_rules_by_project"].keys()))
     for proj in all_projects:
         if pf and proj != pf:
             continue
         rules = selected["repo_rules_by_project"].get(proj, [])
+        proj_overflow = int(selected["repo_overflow_by_project"].get(proj, 0))
         repo_root = repo_roots.get(proj)
         if not repo_root or not repo_root.exists() or not (repo_root / ".git").exists():
             if rules:
@@ -3781,46 +4295,45 @@ def _run_sync_rules(
                     {"scope": "repo", "project": proj, "path": str(repo_root / REPO_GUARDRAILS_REL), "status": "skipped_no_agents_dir"}
                 )
             continue
-        target_path = repo_root / REPO_GUARDRAILS_REL
-        content = render_managed_rules_markdown(proj, rules, is_global=False) if rules else None
-        status = _sync_managed_rule_file(target_path, content, dry_run=dry_run)
-        file_actions.append(
-            {
-                "scope": "repo",
-                "project": proj,
-                "path": str(target_path),
-                "rule_count": len(rules),
-                "status": status,
-            }
+        total_overflow += proj_overflow
+        scope_actions, byte_trimmed = _sync_scope_rule_files(
+            scope="repo",
+            project=proj,
+            rules_dir=repo_root / REPO_RULES_DIR_REL,
+            main_name=REPO_GUARDRAILS_NAME,
+            glob_prefix=REPO_GLOB_PREFIX,
+            rules=rules,
+            overflow_count=proj_overflow,
+            dry_run=dry_run,
+            promotions_by_entry=promotions_by_entry,
+            known_entry_ids=known_entry_ids,
+            prune_unknown_sources=prune_unknown_sources,
         )
-        if status in ("created", "updated", "unchanged") and rules:
-            for r in rules:
-                for eid, rtxt in r["unpromoted_entries"].items():
-                    if rtxt not in promotions_by_entry[eid]:
-                        promotions_by_entry[eid].append(rtxt)
+        file_actions.extend(scope_actions)
+        total_overflow += byte_trimmed
 
     if not no_global and not pf:
         gdir_raw = global_rules_dir if global_rules_dir is not None else str(Path.home() / ".gemini" / "config" / "rules")
         if gdir_raw.strip():
             gdir = Path(gdir_raw).expanduser().resolve()
             g_rules = selected["global_rules"]
-            g_path = gdir / GLOBAL_GUARDRAILS_NAME
-            g_content = render_managed_rules_markdown("global", g_rules, is_global=True) if g_rules else None
-            g_status = _sync_managed_rule_file(g_path, g_content, dry_run=dry_run)
-            file_actions.append(
-                {
-                    "scope": "global",
-                    "project": "global",
-                    "path": str(g_path),
-                    "rule_count": len(g_rules),
-                    "status": g_status,
-                }
+            g_overflow = int(selected["global_overflow"])
+            total_overflow += g_overflow
+            g_actions, g_trimmed = _sync_scope_rule_files(
+                scope="global",
+                project="global",
+                rules_dir=gdir,
+                main_name=GLOBAL_GUARDRAILS_NAME,
+                glob_prefix=GLOBAL_GLOB_PREFIX,
+                rules=g_rules,
+                overflow_count=g_overflow,
+                dry_run=dry_run,
+                promotions_by_entry=promotions_by_entry,
+                known_entry_ids=known_entry_ids,
+                prune_unknown_sources=prune_unknown_sources,
             )
-            if g_status in ("created", "updated", "unchanged") and g_rules:
-                for r in g_rules:
-                    for eid, rtxt in r["unpromoted_entries"].items():
-                        if rtxt not in promotions_by_entry[eid]:
-                            promotions_by_entry[eid].append(rtxt)
+            file_actions.extend(g_actions)
+            total_overflow += g_trimmed
 
     promoted_addenda: List[Dict[str, Any]] = []
     if promote_ledger and promotions_by_entry:
@@ -3848,6 +4361,8 @@ def _run_sync_rules(
         "dry_run": dry_run,
         "store_dir": str(store_dir),
         "min_recurrence": min_recurrence,
+        "max_rules": max(1, int(max_rules)),
+        "overflow_rules_count": total_overflow,
         "files": file_actions,
         "promoted_addenda": promoted_addenda,
     }
@@ -3862,10 +4377,53 @@ def cmd_sync_rules(args: argparse.Namespace) -> Dict[str, Any]:
         global_rules_dir=args.global_rules_dir,
         no_global=args.no_global,
         min_recurrence=args.min_recurrence,
+        max_rules=args.max_rules,
         create_agents_dir=args.create_agents_dir,
         promote_ledger=args.promote_ledger,
+        prune_unknown_sources=args.prune_unknown_sources,
         dry_run=args.dry_run,
     )
+
+
+def _extract_envelope_conversation_id(envelope: Any) -> Optional[str]:
+    """Extract conversation ID emitted by headless agy --output-format json."""
+    if not isinstance(envelope, dict):
+        return None
+    for key in ("conversation_id", "conversationId", "session_id", "sessionId"):
+        val = envelope.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return None
+
+
+def _cleanup_ephemeral_conversation(
+    agy_bin: str, ephemeral_id: Optional[str], source_conv_id: str, env: Dict[str, str]
+) -> bool:
+    """Best-effort delete of the ephemeral conversation created by headless agy -p."""
+    if not ephemeral_id or ephemeral_id == source_conv_id:
+        return False
+    try:
+        proc = subprocess.run(
+            [agy_bin, "conversations", "clean", "--yes", ephemeral_id],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout).strip()[:200]
+            sys.stderr.write(
+                f"Warning: failed to clean ephemeral distill conversation {ephemeral_id}: {err}\n"
+            )
+            return False
+        return True
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        sys.stderr.write(
+            f"Warning: failed to clean ephemeral distill conversation {ephemeral_id}: {exc}\n"
+        )
+        return False
 
 
 def _extract_agent_structured_output(envelope: Any) -> Optional[Dict[str, Any]]:
@@ -3928,6 +4486,7 @@ def _build_distill_schema() -> Dict[str, Any]:
             "scope": {"type": "string", "enum": ["repo", "global"]},
             "rule": {"type": "string"},
             "rationale": {"type": "string"},
+            "globs": {"type": "array", "items": {"type": "string"}},
         },
     }
     link_item = {
@@ -4019,6 +4578,146 @@ def _build_distill_schema() -> Dict[str, Any]:
     }
 
 
+def _load_agy_conversations_context(conv_id: str) -> Optional[str]:
+    """Read optional user annotations and cached digest for conv_id from agy-conversations store.json."""
+    if not conv_id:
+        return None
+    raw_path = os.environ.get("AGY_CONVERSATIONS_STORE", "").strip()
+    store_path = (
+        Path(raw_path).expanduser()
+        if raw_path
+        else Path.home() / ".gemini" / "config" / "agy-conversations" / "store.json"
+    )
+    if not store_path.is_file():
+        return None
+    try:
+        data = json.loads(store_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
+    except (OSError, ValueError) as exc:
+        sys.stderr.write(f"Warning: failed to read agy-conversations store {store_path}: {exc}\n")
+        return None
+
+    conv_meta = (data.get("conversations") or {}).get(conv_id)
+    if not isinstance(conv_meta, dict):
+        conv_meta = {}
+    digest = (data.get("digests") or {}).get(conv_id)
+    if not isinstance(digest, dict):
+        digest = {}
+
+    lines: List[str] = []
+    for key in ("status", "priority"):
+        val = conv_meta.get(key)
+        if isinstance(val, str) and val.strip():
+            lines.append(f"- {key}: {val.strip()}")
+    tags = [str(t).strip() for t in (conv_meta.get("tags") or []) if str(t).strip()]
+    if tags:
+        lines.append(f"- tags: {', '.join(tags[:12])}")
+    notes = str(conv_meta.get("notes") or "").strip()
+    if notes:
+        lines.append(f"- notes: {_truncate_text(notes, 500)}")
+    next_items = [x for x in (conv_meta.get("next") or []) if isinstance(x, dict) and str(x.get("text") or "").strip()]
+    if next_items:
+        lines.append("- tracked next:")
+        for item in next_items[:10]:
+            mark = "x" if item.get("done") else " "
+            lines.append(f"  - [{mark}] {_truncate_text(str(item['text']), 160)}")
+    one_liner = str(digest.get("one_liner") or "").strip()
+    if one_liner:
+        lines.append(f"- digest summary: {_truncate_text(one_liner, 240)}")
+    done_items = [str(x).strip() for x in (digest.get("what_was_done") or []) if str(x).strip()]
+    if done_items:
+        lines.append("- digest done: " + "; ".join(_truncate_text(x, 120) for x in done_items[:5]))
+    rem_items = [str(x).strip() for x in (digest.get("whats_remaining") or []) if str(x).strip()]
+    if rem_items:
+        lines.append("- digest remaining: " + "; ".join(_truncate_text(x, 120) for x in rem_items[:5]))
+    return "\n".join(lines) if lines else None
+
+
+def _build_git_context_from_stub(stub: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Build historical git metadata from a stub's frozen snapshot and commit range."""
+    snap = stub.get("git_snapshot")
+    git_ctx: Optional[Dict[str, Any]] = None
+    if isinstance(snap, dict) and snap.get("is_git"):
+        git_ctx = json.loads(json.dumps(snap))
+    elif stub.get("head_commit") or stub.get("branch"):
+        git_ctx = {
+            "is_git": True,
+            "repo": stub.get("repo"),
+            "repo_root": None,
+            "branch": stub.get("branch"),
+            "head_commit": stub.get("head_commit"),
+            "is_dirty": bool((stub.get("signals") or {}).get("is_dirty")),
+            "files_changed": 0,
+            "insertions": 0,
+            "deletions": 0,
+            "changed_files": [],
+            "languages_touched": [],
+            "recent_commits": [],
+        }
+    if git_ctx is None:
+        return None
+
+    cwd_str = stub.get("cwd")
+    start_sha = str(stub.get("start_head_commit") or "").strip()
+    end_sha = str(stub.get("head_commit") or git_ctx.get("head_commit") or "").strip()
+    if cwd_str and shutil.which("git"):
+        cwd = Path(str(cwd_str)).expanduser()
+        if cwd.exists():
+            if not git_ctx.get("repo_root"):
+                root_raw = _run_cmd(["git", "rev-parse", "--show-toplevel"], cwd)
+                if root_raw:
+                    git_ctx["repo_root"] = root_raw.strip()
+            if (
+                start_sha
+                and end_sha
+                and start_sha != end_sha
+                and _run_cmd(["git", "cat-file", "-e", f"{start_sha}^{{commit}}"], cwd) is not None
+                and _run_cmd(["git", "cat-file", "-e", f"{end_sha}^{{commit}}"], cwd) is not None
+            ):
+                log_raw = _run_cmd(
+                    ["git", "log", f"{start_sha}..{end_sha}", "--no-merges", "-n", "15", "--format=%h\t%cI\t%s"],
+                    cwd,
+                )
+                commits: List[Dict[str, str]] = []
+                if log_raw:
+                    for ln in log_raw.splitlines():
+                        parts = ln.split("\t", 2)
+                        if len(parts) == 3:
+                            commits.append(
+                                {"sha": parts[0], "committed_at": parts[1], "subject": parts[2]}
+                            )
+                if commits:
+                    git_ctx["recent_commits"] = commits
+                if not git_ctx.get("changed_files"):
+                    numstat_raw = _run_cmd(
+                        ["git", "diff", "--numstat", f"{start_sha}..{end_sha}"], cwd
+                    )
+                    if numstat_raw:
+                        cfiles: List[str] = []
+                        seen_files: set = set()
+                        ins_total = 0
+                        del_total = 0
+                        for ln in numstat_raw.splitlines():
+                            parts = ln.split("\t")
+                            if len(parts) >= 3:
+                                ins_s, del_s, fpath = parts[0], parts[1], parts[2]
+                                if ins_s.isdigit():
+                                    ins_total += int(ins_s)
+                                if del_s.isdigit():
+                                    del_total += int(del_s)
+                                if fpath and fpath not in seen_files:
+                                    seen_files.add(fpath)
+                                    cfiles.append(fpath)
+                        if cfiles:
+                            git_ctx["changed_files"] = cfiles[:50]
+                            git_ctx["files_changed"] = len(cfiles)
+                            git_ctx["insertions"] = ins_total
+                            git_ctx["deletions"] = del_total
+                            git_ctx["languages_touched"] = _infer_languages(cfiles)
+    return git_ctx
+
+
 def _compile_distill_evidence(
     stub: Dict[str, Any], state: Dict[str, Any], max_chars: int = 18000
 ) -> str:
@@ -4041,10 +4740,38 @@ def _compile_distill_evidence(
             sections.append(f"## Artifact Missing\nPath not found: {ap}")
     elif stub.get("transcript_path"):
         tp = Path(str(stub["transcript_path"])).expanduser()
+        if tp.name == "transcript.jsonl":
+            sibling_full = tp.with_name("transcript_full.jsonl")
+            if sibling_full.is_file():
+                tp = sibling_full
         if tp.is_file():
             user_msgs: List[str] = []
             error_snippets: List[str] = []
             assistant_msgs: List[str] = []
+            tool_counts: Counter = Counter()
+            touched_files: List[str] = []
+            seen_touched: set = set()
+            cmd_snippets: List[str] = []
+            seen_cmds: set = set()
+            path_keys = ("Path", "path", "TargetFile", "file_path", "AbsolutePath")
+
+            def _record_tool_args(t_args: Any) -> None:
+                if not isinstance(t_args, dict):
+                    return
+                for pk in path_keys:
+                    pv = t_args.get(pk)
+                    if isinstance(pv, str) and pv.strip() and pv.strip() not in seen_touched:
+                        if len(touched_files) < 20:
+                            seen_touched.add(pv.strip())
+                            touched_files.append(pv.strip())
+                for ck in ("CommandLine", "command"):
+                    cv = t_args.get(ck)
+                    if isinstance(cv, str) and cv.strip():
+                        cs = _truncate_text(cv.strip(), 140)
+                        if cs not in seen_cmds and len(cmd_snippets) < 8:
+                            seen_cmds.add(cs)
+                            cmd_snippets.append(cs)
+
             with open(tp, "r", encoding="utf-8", errors="replace") as handle:
                 for raw_line in handle:
                     line = raw_line.strip()
@@ -4064,12 +4791,33 @@ def _compile_distill_evidence(
                             user_msgs.append(_truncate_text(inner, 450))
                     elif rtype == "PLANNER_RESPONSE" and content.strip():
                         assistant_msgs.append(_truncate_text(content, 500))
+                    tcs = rec.get("tool_calls")
+                    if isinstance(tcs, list):
+                        for tc in tcs:
+                            if not isinstance(tc, dict):
+                                continue
+                            tname = str(tc.get("name") or tc.get("tool") or "").strip()
+                            if tname:
+                                tool_counts[tname] += 1
+                            _record_tool_args(tc.get("args") or tc.get("arguments"))
+                    if isinstance(rec.get("args"), dict):
+                        _record_tool_args(rec["args"])
                     ec = rec.get("exit_code")
                     if (isinstance(ec, int) and ec != 0) or rec.get("status") == "ERROR":
                         tail = content[-400:].strip()
                         error_snippets.append(f"[exit={ec}] {tail}")
             if user_msgs:
                 sections.append("## User Requests\n" + "\n".join(f"- {m}" for m in user_msgs[:12]))
+            tool_lines: List[str] = []
+            if tool_counts:
+                top_tools = ", ".join(f"{k}={v}" for k, v in tool_counts.most_common(10))
+                tool_lines.append(f"- tool_calls: {top_tools}")
+            if touched_files:
+                tool_lines.append("- files: " + ", ".join(touched_files[:20]))
+            if cmd_snippets:
+                tool_lines.append("- commands: " + "; ".join(cmd_snippets[:8]))
+            if tool_lines:
+                sections.append("## Tools & Files Touched\n" + "\n".join(tool_lines))
             if error_snippets:
                 sections.append("## Errors & Non-Zero Exits\n" + "\n".join(f"- {e}" for e in error_snippets[:8]))
             picked_asst = (
@@ -4080,7 +4828,13 @@ def _compile_distill_evidence(
         else:
             sections.append(f"## Transcript Missing\nPath not found: {tp}")
 
+    if kind == "session":
+        ann_ctx = _load_agy_conversations_context(str(stub.get("conversation_id") or ""))
+        if ann_ctx:
+            sections.append("## Conversation Manager Annotations\n" + ann_ctx)
+
     cwd_str = stub.get("cwd")
+    repo_root_for_rules: Optional[Path] = None
     if cwd_str:
         cwd = Path(str(cwd_str)).expanduser()
         start_sha = str(stub.get("start_head_commit") or "").strip()
@@ -4093,26 +4847,54 @@ def _compile_distill_evidence(
                 )
                 if log_txt:
                     sections.append(f"## Git Commits ({start_sha}..{end_sha})\n{log_txt[:2500]}")
+        snap_root = ((stub.get("git_snapshot") or {}).get("repo_root") or "").strip()
+        if snap_root:
+            repo_root_for_rules = Path(snap_root).expanduser()
+        elif shutil.which("git") and cwd.exists():
+            root_raw = _run_cmd(["git", "rev-parse", "--show-toplevel"], cwd)
+            if root_raw:
+                repo_root_for_rules = Path(root_raw.strip())
 
     prior_lines: List[str] = []
+    existing_guardrails: List[str] = []
+    seen_guardrails: set = set()
     for ent in state.get("ordered_entries", []):
         if ent.get("_superseded_by"):
             continue
         ent_proj = sanitize_slug(ent.get("project") or "", max_len=64)
         if ent_proj != proj:
             continue
-        threads = ent.get("open_threads") or []
-        rules = [
-            rc.get("rule", "") if isinstance(rc, dict) else str(rc)
-            for rc in (ent.get("rule_candidates") or [])
-        ]
-        prior_lines.append(
-            f"- [{ent['id']}] ({(ent.get('created_at') or '')[:10]}) {ent.get('title')} "
-            f"| open_threads={json.dumps(threads, ensure_ascii=False)} "
-            f"| pending_rules={json.dumps(rules[:5], ensure_ascii=False)}"
+        for rc in ent.get("_graduated_rules") or []:
+            rtxt = str(rc.get("rule") if isinstance(rc, dict) else rc).strip()
+            rkey = _normalize_rule_key(rtxt)
+            if rtxt and rkey not in seen_guardrails:
+                seen_guardrails.add(rkey)
+                existing_guardrails.append(rtxt)
+        if len(prior_lines) < 5:
+            threads = ent.get("open_threads") or []
+            rules = [
+                rc.get("rule", "") if isinstance(rc, dict) else str(rc)
+                for rc in (ent.get("rule_candidates") or [])
+            ]
+            prior_lines.append(
+                f"- [{ent['id']}] ({(ent.get('created_at') or '')[:10]}) {ent.get('title')} "
+                f"| open_threads={json.dumps(threads, ensure_ascii=False)} "
+                f"| pending_rules={json.dumps(rules[:5], ensure_ascii=False)}"
+            )
+    if repo_root_for_rules is not None:
+        for rtxt in _extract_managed_rule_texts_in_dir(
+            repo_root_for_rules / REPO_RULES_DIR_REL, REPO_GUARDRAILS_NAME, REPO_GLOB_PREFIX
+        ):
+            rkey = _normalize_rule_key(rtxt)
+            if rtxt and rkey not in seen_guardrails:
+                seen_guardrails.add(rkey)
+                existing_guardrails.append(rtxt)
+
+    if existing_guardrails:
+        sections.append(
+            "## Existing Project Guardrails (Do Not Duplicate)\n"
+            + "\n".join(f"- {_truncate_text(r, 200)}" for r in existing_guardrails[:25])
         )
-        if len(prior_lines) >= 5:
-            break
     if prior_lines:
         sections.append("## Active Prior Entries for Project\n" + "\n".join(prior_lines))
 
@@ -4501,12 +5283,39 @@ def _run_distill_core(args: argparse.Namespace, store_dir: Path) -> Dict[str, An
         processed_state = _load_json_state(processed_path, {"processed": {}})
         processed_map = processed_state.get("processed") or {}
         proj_filter = sanitize_slug(args.project, max_len=64) if args.project else None
-        cutoff = now - timedelta(minutes=max(0, int(args.min_age_minutes)))
+        raw_target_ids = getattr(args, "id", None) or []
+        target_ids = [str(tid).strip() for tid in raw_target_ids if str(tid).strip()]
+        effective_min_age = (
+            int(args.min_age_minutes)
+            if args.min_age_minutes is not None
+            else (0 if target_ids else 30)
+        )
+        cutoff = now - timedelta(minutes=max(0, effective_min_age))
+
+        all_stubs = list_pending_stubs(store_dir)
+        matched_target_cids: Optional[set] = None
+        if target_ids:
+            matched_target_cids = set()
+            all_cids = [str(s.get("conversation_id") or "").strip() for s in all_stubs]
+            for tid in target_ids:
+                if tid in all_cids:
+                    matched_target_cids.add(tid)
+                elif len(tid) >= 8:
+                    prefix_matches = [c for c in all_cids if c.startswith(tid)]
+                    if len(prefix_matches) == 1:
+                        matched_target_cids.add(prefix_matches[0])
 
         candidates: List[Dict[str, Any]] = []
-        for stub in list_pending_stubs(store_dir):
+        for stub in all_stubs:
             cid = str(stub.get("conversation_id") or "").strip()
-            if not cid or cid in processed_map or _entry_already_logged(state, cid):
+            if not cid or _entry_already_logged(state, cid):
+                if not args.dry_run and stub.get("_stub_file"):
+                    (store_dir / "pending" / stub["_stub_file"]).unlink(missing_ok=True)
+                continue
+            if matched_target_cids is not None:
+                if cid not in matched_target_cids:
+                    continue
+            elif cid in processed_map:
                 if not args.dry_run and stub.get("_stub_file"):
                     (store_dir / "pending" / stub["_stub_file"]).unlink(missing_ok=True)
                 continue
@@ -4521,6 +5330,7 @@ def _run_distill_core(args: argparse.Namespace, store_dir: Path) -> Dict[str, An
         candidates.sort(key=lambda s: str(s.get("updated_at") or s.get("created_at") or ""))
         batch = candidates[: max(0, int(args.max_sessions))]
 
+        sync_max_rules = int(getattr(args, "max_rules", DEFAULT_MAX_RULES))
         if args.dry_run:
             sync_res = (
                 _run_sync_rules(
@@ -4528,6 +5338,7 @@ def _run_distill_core(args: argparse.Namespace, store_dir: Path) -> Dict[str, An
                     project_filter=args.project,
                     global_rules_dir=args.global_rules_dir,
                     no_global=args.no_global,
+                    max_rules=sync_max_rules,
                     promote_ledger=args.promote_ledger,
                     dry_run=True,
                 )
@@ -4557,6 +5368,8 @@ def _run_distill_core(args: argparse.Namespace, store_dir: Path) -> Dict[str, An
         appended: List[Dict[str, Any]] = []
         skipped: List[Dict[str, Any]] = []
         failed: List[Dict[str, Any]] = []
+        appended_stubs_count = 0
+        cleaned_ephemeral_count = 0
 
         if batch:
             fd, tmp_name = tempfile.mkstemp(prefix="eng_log_distill_schema_", suffix=".json")
@@ -4606,6 +5419,7 @@ def _run_distill_core(args: argparse.Namespace, store_dir: Path) -> Dict[str, An
                 cmd.extend(["--model", distill_model])
             if args.effort:
                 cmd.extend(["--effort", args.effort])
+            ephemeral_id: Optional[str] = None
             try:
                 proc = subprocess.run(
                     cmd,
@@ -4621,6 +5435,7 @@ def _run_distill_core(args: argparse.Namespace, store_dir: Path) -> Dict[str, An
                         f"agy exited {proc.returncode}: {(proc.stderr or proc.stdout).strip()[:400]}"
                     )
                 envelope = json.loads(proc.stdout)
+                ephemeral_id = _extract_envelope_conversation_id(envelope)
                 parsed = _extract_agent_structured_output(envelope)
                 if not parsed or parsed.get("action") not in ("log_entry", "append_only", "skip_trivial"):
                     raise ValueError("Invalid structured distillation output from agy.")
@@ -4643,11 +5458,25 @@ def _run_distill_core(args: argparse.Namespace, store_dir: Path) -> Dict[str, An
                     actor["conversation_id"] = cid
                     actor["harness"] = "agy-distill"
                     actor["model"] = str(stub.get("model") or distill_model or "unknown")
+                    if stub.get("models_used"):
+                        actor["models_used"] = list(stub["models_used"])
                     entry_payload["actor"] = actor
+                    if stub.get("cwd"):
+                        ctx_obj = entry_payload.get("context") if isinstance(entry_payload.get("context"), dict) else {}
+                        if not ctx_obj.get("cwd"):
+                            ctx_obj["cwd"] = str(Path(str(stub["cwd"])).expanduser().resolve())
+                        entry_payload["context"] = ctx_obj
+                    stub_git = _build_git_context_from_stub(stub)
+                    use_no_auto_harvest = False
+                    if stub_git is not None or stub.get("head_commit"):
+                        entry_payload["git"] = stub_git
+                        entry_payload["code_semantics"] = None
+                        use_no_auto_harvest = True
                     w_res = _commit_write_record(
                         store_dir=store_dir,
                         raw_payload=entry_payload,
                         cwd_arg=stub.get("cwd"),
+                        no_auto_harvest=use_no_auto_harvest,
                         dry_run=False,
                         rebuild_index=False,
                         state_override=state,
@@ -4687,6 +5516,7 @@ def _run_distill_core(args: argparse.Namespace, store_dir: Path) -> Dict[str, An
                     stub_path.unlink(missing_ok=True)
                 _record_processed(processed_path, processed_state, cid, "appended", json.dumps(add_res))
                 appended.extend(add_res)
+                appended_stubs_count += 1
             except Exception as exc:
                 retries = int(stub.get("retry_count", 0) or 0) + 1
                 failed.append({"id": cid, "error": str(exc), "retry_count": retries})
@@ -4701,6 +5531,9 @@ def _run_distill_core(args: argparse.Namespace, store_dir: Path) -> Dict[str, An
                     write_text_atomic(
                         stub_path, json.dumps(stub_clean, indent=2, ensure_ascii=False) + "\n"
                     )
+            finally:
+                if ephemeral_id and _cleanup_ephemeral_conversation(agy_bin, ephemeral_id, cid, env):
+                    cleaned_ephemeral_count += 1
 
         sync_res = (
             _run_sync_rules(
@@ -4708,6 +5541,7 @@ def _run_distill_core(args: argparse.Namespace, store_dir: Path) -> Dict[str, An
                 project_filter=args.project,
                 global_rules_dir=args.global_rules_dir,
                 no_global=args.no_global,
+                max_rules=sync_max_rules,
                 promote_ledger=args.promote_ledger,
                 dry_run=False,
             )
@@ -4719,7 +5553,8 @@ def _run_distill_core(args: argparse.Namespace, store_dir: Path) -> Dict[str, An
             "status": "ok",
             "action": "distill",
             "dry_run": False,
-            "processed": len(logged) + len(skipped) + len(failed) + (1 if (appended and not logged) else 0),
+            "processed": len(logged) + appended_stubs_count + len(skipped) + len(failed),
+            "cleaned_ephemeral_count": cleaned_ephemeral_count,
             "logged": logged,
             "appended": appended,
             "skipped": skipped,
@@ -4784,7 +5619,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_init = sub.add_parser("init", help="Idempotently initialize engineering log store.")
+    p_init = sub.add_parser(
+        "init",
+        help="Idempotently initialize engineering log store.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Examples:\n  python3 scripts/eng_log.py init\n  python3 scripts/eng_log.py init --dir /tmp/test-eng-log",
+    )
     p_init.add_argument("--dir", default=None, help="Override store root (default: $ENGINEERING_LOG_DIR or ~/engineering-log)")
 
     p_ctx = sub.add_parser(
@@ -4832,7 +5672,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_app.add_argument("--dry-run", action="store_true", help="Validate and preview without modifying disk")
     p_app.add_argument("--verbose", action="store_true", help="Include markdown_addition and ledger_record in --dry-run output")
 
-    p_idx = sub.add_parser("rebuild-index", help="Deterministically recompile INDEX.md from all ledger shards.")
+    p_idx = sub.add_parser(
+        "rebuild-index",
+        help="Deterministically recompile INDEX.md from all ledger shards.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Examples:\n  python3 scripts/eng_log.py rebuild-index\n  python3 scripts/eng_log.py rebuild-index --dir /tmp/test-eng-log",
+    )
     p_idx.add_argument("--dir", default=None, help="Override store root")
 
     p_gr = sub.add_parser(
@@ -4877,7 +5722,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--since", default=None, help="Filter created_at >= YYYY-MM-DD")
     p_st.add_argument("--format", choices=("json", "markdown"), default="json", help="Output format")
 
-    p_val = sub.add_parser("validate", help="Audit ledgers, links, secrets, and INDEX.md integrity.")
+    p_val = sub.add_parser(
+        "validate",
+        help="Audit ledgers, links, secrets, and INDEX.md integrity.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Examples:\n  python3 scripts/eng_log.py validate\n  python3 scripts/eng_log.py validate --dir /tmp/test-eng-log",
+    )
     p_val.add_argument("--dir", default=None, help="Override store root")
 
     p_sr = sub.add_parser(
@@ -4896,8 +5746,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_sr.add_argument("--global-rules-dir", default=None, help="Override global rules dir (default: ~/.gemini/config/rules)")
     p_sr.add_argument("--no-global", action="store_true", help="Skip syncing global guardrails file")
     p_sr.add_argument("--min-recurrence", type=int, default=2, help="Distinct entries required to graduate non-evergreen observed rules")
+    p_sr.add_argument("--max-rules", type=int, default=DEFAULT_MAX_RULES, help="Maximum graduated rules per scope (repo/global)")
     p_sr.add_argument("--create-agents-dir", action="store_true", help="Create .agents/rules/ even if .agents/ does not exist yet")
     p_sr.add_argument("--promote-ledger", action="store_true", help="Append promoted_rules addenda for newly graduated rules")
+    p_sr.add_argument("--prune-unknown-sources", action="store_true", help="Also prune rules in managed files whose source entry ID is not present in this local store")
     p_sr.add_argument("--dry-run", action="store_true", help="Preview rule file changes without modifying disk")
 
     p_di = sub.add_parser(
@@ -4911,14 +5763,16 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     p_di.add_argument("--dir", default=None, help="Override store root")
+    p_di.add_argument("--id", action="append", default=None, help="Target specific pending conversation/artifact ID(s) to distill (repeatable; defaults --min-age-minutes to 0)")
     p_di.add_argument("--max-sessions", type=int, default=5, help="Maximum pending bookmarks to process per run")
-    p_di.add_argument("--min-age-minutes", type=int, default=30, help="Skip bookmarks updated more recently than N minutes")
+    p_di.add_argument("--min-age-minutes", type=int, default=None, help="Skip bookmarks updated more recently than N minutes (default: 30, or 0 when --id is set)")
     p_di.add_argument("--model", default=None, help="Optional headless agy model ID (or $ENGINEERING_LOG_DISTILL_MODEL)")
     p_di.add_argument("--effort", default=None, help="Optional reasoning effort override (low|medium|high|xhigh); omit for effort-suffixed model IDs")
     p_di.add_argument("--timeout", type=int, default=180, help="Per-bookmark agy print timeout in seconds")
     p_di.add_argument("--project", default=None, help="Only distill bookmarks matching project slug")
     p_di.add_argument("--agy-bin", default=None, help="Override agy executable path")
     p_di.add_argument("--sync-rules", action="store_true", help="Run sync-rules after distilling")
+    p_di.add_argument("--max-rules", type=int, default=DEFAULT_MAX_RULES, help="Max graduated rules per scope when --sync-rules is enabled")
     p_di.add_argument("--global-rules-dir", default=None, help="Override global rules dir when --sync-rules is enabled")
     p_di.add_argument("--no-global", action="store_true", help="Skip global rules sync when --sync-rules is enabled")
     p_di.add_argument("--promote-ledger", action="store_true", help="Pass --promote-ledger when --sync-rules is enabled")
@@ -4929,7 +5783,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_di.add_argument("--discord-webhook", default=None, help="Optional Discord webhook URL fallback")
     p_di.add_argument("--dry-run", action="store_true", help="Preview eligible bookmarks and drift alerts without invoking agy")
 
-    p_hk = sub.add_parser("hook", help="Execute lifecycle hook mode (reads stdin JSON, writes stdout JSON).")
+    p_hk = sub.add_parser(
+        "hook",
+        help="Execute lifecycle hook mode (reads stdin JSON, writes stdout JSON).",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  printf '{\"cwd\":\".\"}' | python3 scripts/eng_log.py hook --mode agy-start --no-state\n"
+            "  python3 scripts/eng_log.py hook --mode pending-list"
+        ),
+    )
     p_hk.add_argument("--dir", default=None, help="Override store root")
     p_hk.add_argument(
         "--mode",

@@ -774,6 +774,572 @@ class TestEngineeringLog(unittest.TestCase):
             server.shutdown()
             server.server_close()
 
+    def test_mutual_skip_and_ephemeral_distill_cleanup(self):
+        script = "engineering-log/scripts/eng_log.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "store"
+            repo = Path(tmp) / "skip-repo"
+            self._init_git_repo(repo)
+            run_py(script, ["init", "--dir", str(store)])
+
+            # Seed an active entry so agy-start would normally emit recall
+            w = run_py(
+                script,
+                ["write", "--dir", str(store), "--cwd", str(repo), "--input", "-"],
+                json.dumps({
+                    "title": "Seed recall entry",
+                    "summary": "Verify skip guard.",
+                    "project": "skip-repo",
+                    "session_shape": "build",
+                    "outcome": "resolved",
+                    "shelf_life": "evergreen",
+                }),
+            )
+            self.assertEqual(w.returncode, 0, w.stderr)
+
+            # [AGY_CONVERSATIONS_DIGEST] skips both agy-start and agy-stop
+            p_start = run_py(
+                script,
+                ["hook", "--dir", str(store), "--mode", "agy-start", "--no-state"],
+                json.dumps({"cwd": str(repo), "lastUserInput": "[AGY_CONVERSATIONS_DIGEST] summarize"}),
+            )
+            self.assertEqual(json.loads(p_start.stdout), {})
+
+            tr = Path(tmp) / "digest_tr.jsonl"
+            tr.write_text(
+                "\n".join(json.dumps({"type": "GENERIC", "exit_code": 1, "content": "err"}) for _ in range(3)) + "\n",
+                encoding="utf-8",
+            )
+            p_stop = run_py(
+                script,
+                ["hook", "--dir", str(store), "--mode", "agy-stop", "--min-steps", "1"],
+                json.dumps({
+                    "conversationId": "conv-digest-skip",
+                    "cwd": str(repo),
+                    "transcriptPath": str(tr),
+                    "lastUserInput": "[AGY_CONVERSATIONS_DIGEST] summarize",
+                }),
+            )
+            self.assertEqual(json.loads(p_stop.stdout), {"decision": "allow"})
+            self.assertEqual(json.loads(run_py(script, ["hook", "--dir", str(store), "--mode", "pending-list"]).stdout)["count"], 0)
+
+            # Ephemeral distill conversation cleanup
+            art = Path(tmp) / "note.md"
+            art.write_text("# Note\nTrivial test.\n", encoding="utf-8")
+            run_py(
+                script,
+                ["hook", "--dir", str(store), "--mode", "artifact-bookmark"],
+                json.dumps({"cwd": str(repo), "artifact_path": str(art), "id": "clean-art-1", "project": "skip-repo"}),
+            )
+            call_log = Path(tmp) / "agy_calls.jsonl"
+            mock_agy = Path(tmp) / "mock_agy_clean.py"
+            mock_agy.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, os, sys\n"
+                f"log_path = {str(call_log)!r}\n"
+                "with open(log_path, 'a', encoding='utf-8') as f:\n"
+                "    f.write(json.dumps({'argv': sys.argv[1:], 'skip': os.environ.get('ENGINEERING_LOG_HOOK_SKIP')}) + '\\n')\n"
+                "if '-p' in sys.argv:\n"
+                "    print(json.dumps({'conversation_id': 'ephemeral-distill-99', 'structured_output': {'action': 'skip_trivial', 'skip_reason': 'test'}}))\n"
+                "elif sys.argv[1:4] == ['conversations', 'clean', '--yes']:\n"
+                "    sys.exit(0)\n"
+                "else:\n"
+                "    sys.exit(2)\n",
+                encoding="utf-8",
+            )
+            mock_agy.chmod(0o755)
+
+            res = run_py(
+                script,
+                ["distill", "--dir", str(store), "--agy-bin", str(mock_agy), "--min-age-minutes", "0"],
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            d_res = json.loads(res.stdout)
+            self.assertEqual(d_res["cleaned_ephemeral_count"], 1, d_res)
+            calls = [json.loads(ln) for ln in call_log.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(calls), 2, calls)
+            self.assertEqual(calls[1]["argv"], ["conversations", "clean", "--yes", "ephemeral-distill-99"])
+            self.assertEqual(calls[1]["skip"], "1")
+
+    def test_session_start_head_tracking_and_overnight_git_isolation(self):
+        script = "engineering-log/scripts/eng_log.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "store"
+            repo = Path(tmp) / "head-repo"
+            self._init_git_repo(repo)
+            run_py(script, ["init", "--dir", str(store)])
+
+            sha_a = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=str(repo), text=True).strip()
+            # Capture initial HEAD on agy-start even before any project entries exist
+            p_start = run_py(
+                script,
+                ["hook", "--dir", str(store), "--mode", "agy-start"],
+                json.dumps({"cwd": str(repo), "conversationId": "conv-single-turn"}),
+            )
+            self.assertEqual(p_start.returncode, 0, p_start.stderr)
+
+            # Commit B cleanly in single turn
+            (repo / "feature.py").write_text("VALUE = 42\n", encoding="utf-8")
+            subprocess.run(["git", "add", "feature.py"], cwd=str(repo), check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "feat: add feature"], cwd=str(repo), check=True)
+            sha_b = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=str(repo), text=True).strip()
+            self.assertNotEqual(sha_a, sha_b)
+
+            # 2-step transcript (below min-steps, 1 user turn, 0 errors, clean tree) — only head_changed qualifies!
+            tr = Path(tmp) / "single.jsonl"
+            tr.write_text(
+                json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>Add feature.py</USER_REQUEST>"}) + "\n"
+                + json.dumps({"type": "PLANNER_RESPONSE", "content": "Committed feature.py."}) + "\n",
+                encoding="utf-8",
+            )
+            p_stop = run_py(
+                script,
+                ["hook", "--dir", str(store), "--mode", "agy-stop", "--min-steps", "10"],
+                json.dumps({
+                    "conversationId": "conv-single-turn",
+                    "cwd": str(repo),
+                    "transcriptPath": str(tr),
+                    "terminationReason": "NO_TOOL_CALL",
+                }),
+            )
+            self.assertEqual(json.loads(p_stop.stdout), {"decision": "allow"})
+            pending = json.loads(run_py(script, ["hook", "--dir", str(store), "--mode", "pending-list"]).stdout)
+            self.assertEqual(pending["count"], 1)
+            stub = pending["pending"][0]
+            self.assertEqual(stub["start_head_commit"], sha_a)
+            self.assertEqual(stub["head_commit"], sha_b)
+            self.assertTrue(stub["signals"]["head_changed"])
+            self.assertEqual(stub["git_snapshot"]["head_commit"], sha_b)
+
+            # Simulate overnight drift: new branch, commit C, and dirty file
+            subprocess.run(["git", "checkout", "-q", "-b", "morning-work"], cwd=str(repo), check=True)
+            (repo / "morning.py").write_text("NEXT = 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "morning.py"], cwd=str(repo), check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "chore: morning work"], cwd=str(repo), check=True)
+            (repo / "dirty.txt").write_text("uncommitted morning edit\n", encoding="utf-8")
+
+            captured_prompt = Path(tmp) / "prompt.txt"
+            mock_agy = Path(tmp) / "mock_agy_git.py"
+            mock_agy.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "if '-p' in sys.argv:\n"
+                "    idx = sys.argv.index('-p')\n"
+                f"    open({str(captured_prompt)!r}, 'w', encoding='utf-8').write(sys.argv[idx + 1])\n"
+                "    print(json.dumps({'structured_output': {\n"
+                "        'action': 'log_entry',\n"
+                "        'entry': {\n"
+                "            'title': 'Add feature module',\n"
+                "            'summary': 'Added feature.py in a single turn.',\n"
+                "            'project': 'head-repo',\n"
+                "            'session_shape': 'build',\n"
+                "            'outcome': 'resolved',\n"
+                "            'confidence': 'verified',\n"
+                "            'shelf_life': 'evergreen'\n"
+                "        }\n"
+                "    }}))\n",
+                encoding="utf-8",
+            )
+            mock_agy.chmod(0o755)
+
+            res = run_py(
+                script,
+                ["distill", "--dir", str(store), "--id", "conv-single-turn", "--agy-bin", str(mock_agy)],
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            d_res = json.loads(res.stdout)
+            self.assertEqual(len(d_res["logged"]), 1, d_res)
+
+            prompt_txt = captured_prompt.read_text(encoding="utf-8")
+            self.assertIn(f"## Git Commits ({sha_a}..{sha_b})", prompt_txt)
+            self.assertNotIn("morning work", prompt_txt)
+
+            entry_rec = None
+            for lf in (store / "ledgers").glob("**/*.jsonl"):
+                for ln in lf.read_text(encoding="utf-8").splitlines():
+                    rec = json.loads(ln)
+                    if rec.get("record_type") == "entry":
+                        entry_rec = rec
+            self.assertIsNotNone(entry_rec)
+            self.assertEqual(entry_rec["git"]["head_commit"], sha_b)
+            self.assertNotEqual(entry_rec["git"]["branch"], "morning-work")
+            self.assertFalse(entry_rec["git"]["is_dirty"])
+            self.assertIn("feature.py", entry_rec["git"]["changed_files"])
+
+    def test_glob_rule_graduation_pruning_dedup_and_overflow(self):
+        script = "engineering-log/scripts/eng_log.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "store"
+            repo = Path(tmp) / "glob-repo"
+            global_dir = Path(tmp) / "global-rules"
+            self._init_git_repo(repo)
+            run_py(script, ["init", "--dir", str(store)])
+
+            e1 = json.loads(
+                run_py(
+                    script,
+                    ["write", "--dir", str(store), "--cwd", str(repo), "--input", "-"],
+                    json.dumps({
+                        "title": "Mixed general and glob guardrails",
+                        "summary": "Tests trigger: model_decision and trigger: glob graduation.",
+                        "project": "glob-repo",
+                        "session_shape": "build",
+                        "outcome": "resolved",
+                        "confidence": "verified",
+                        "shelf_life": "evergreen",
+                        "rule_candidates": [
+                            {"scope": "repo", "rule": "Prefer explicit error messages in CLI"},
+                            {"scope": "repo", "rule": "Use strict null checks in UI", "globs": ["src/**/*.{ts,tsx}"]},
+                            {"scope": "global", "rule": "Avoid mutable default arguments", "globs": ["*.py"]},
+                        ],
+                    }),
+                ).stdout
+            )["id"]
+
+            sr1 = json.loads(
+                run_py(
+                    script,
+                    ["sync-rules", "--dir", str(store), "--global-rules-dir", str(global_dir), "--promote-ledger"],
+                ).stdout
+            )
+            self.assertEqual(sr1["status"], "ok", sr1)
+            main_file = repo / ".agents" / "rules" / "engineering-log-guardrails.md"
+            glob_files = list((repo / ".agents" / "rules").glob("engineering-log-glob-*.md"))
+            global_glob_files = list(global_dir.glob("engineering-log-global-glob-*.md"))
+            self.assertTrue(main_file.is_file())
+            self.assertEqual(len(glob_files), 1, sr1)
+            self.assertEqual(len(global_glob_files), 1, sr1)
+
+            main_txt = main_file.read_text(encoding="utf-8")
+            self.assertIn("trigger: model_decision", main_txt)
+            self.assertIn("Prefer explicit error messages in CLI", main_txt)
+            self.assertNotIn("Use strict null checks in UI", main_txt)
+
+            glob_txt = glob_files[0].read_text(encoding="utf-8")
+            self.assertIn("trigger: glob", glob_txt)
+            self.assertIn('globs: "**/src/**/*.ts, **/src/**/*.tsx"', glob_txt)
+            self.assertIn("Use strict null checks in UI", glob_txt)
+            self.assertNotIn("Prefer explicit error messages in CLI", glob_txt)
+
+            self.assertIn("Avoid mutable default arguments", global_glob_files[0].read_text(encoding="utf-8"))
+
+            # agy-start deduplicates against BOTH main and glob managed rule files
+            hk = json.loads(
+                run_py(script, ["hook", "--dir", str(store), "--mode", "agy-start", "--no-state"], json.dumps({"cwd": str(repo)})).stdout
+            )
+            hk_msg = hk["injectSteps"][0]["systemMessage"]["systemMessage"]
+            self.assertNotIn("Prefer explicit error messages in CLI", hk_msg)
+            self.assertNotIn("Use strict null checks in UI", hk_msg)
+
+            # Superseding source entry prunes both main and glob rule files
+            run_py(
+                script,
+                ["write", "--dir", str(store), "--cwd", str(repo), "--input", "-"],
+                json.dumps({
+                    "title": "Replace rules",
+                    "summary": "Supersedes previous rule entry.",
+                    "project": "glob-repo",
+                    "session_shape": "pivot",
+                    "outcome": "resolved",
+                    "confidence": "verified",
+                    "shelf_life": "evergreen",
+                    "links": [{"rel": "supersedes", "target_id": e1}],
+                }),
+            )
+            run_py(script, ["sync-rules", "--dir", str(store), "--global-rules-dir", str(global_dir), "--promote-ledger"])
+            self.assertFalse(main_file.exists())
+            self.assertEqual(list((repo / ".agents" / "rules").glob("engineering-log-glob-*.md")), [])
+            self.assertEqual(list(global_dir.glob("engineering-log-global-glob-*.md")), [])
+
+            # Cap --max-rules 2 leaves 1 overflow rule unpromoted
+            run_py(
+                script,
+                ["write", "--dir", str(store), "--cwd", str(repo), "--input", "-"],
+                json.dumps({
+                    "title": "Three rules",
+                    "summary": "Tests max-rules overflow accounting.",
+                    "project": "glob-repo",
+                    "session_shape": "build",
+                    "outcome": "resolved",
+                    "confidence": "verified",
+                    "shelf_life": "evergreen",
+                    "rule_candidates": [
+                        {"scope": "repo", "rule": "Rule Alpha"},
+                        {"scope": "repo", "rule": "Rule Beta"},
+                        {"scope": "repo", "rule": "Rule Gamma"},
+                    ],
+                }),
+            )
+            sr_cap = json.loads(
+                run_py(
+                    script,
+                    ["sync-rules", "--dir", str(store), "--no-global", "--max-rules", "2", "--promote-ledger"],
+                ).stdout
+            )
+            self.assertEqual(sr_cap["overflow_rules_count"], 1, sr_cap)
+            self.assertEqual(sr_cap["promoted_addenda"][0]["rules_count"], 2, sr_cap)
+            self.assertIn("overflow omitted", main_file.read_text(encoding="utf-8"))
+
+    def test_distill_id_targeting_multi_append_and_rich_evidence(self):
+        script = "engineering-log/scripts/eng_log.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "store"
+            repo = Path(tmp) / "rich-repo"
+            self._init_git_repo(repo)
+            run_py(script, ["init", "--dir", str(store)])
+
+            e1 = json.loads(
+                run_py(
+                    script,
+                    ["write", "--dir", str(store), "--cwd", str(repo), "--input", "-"],
+                    json.dumps({
+                        "title": "Base entry",
+                        "summary": "Has a promoted rule and open threads.",
+                        "project": "rich-repo",
+                        "session_shape": "build",
+                        "outcome": "partial",
+                        "confidence": "verified",
+                        "shelf_life": "evergreen",
+                        "rule_candidates": [{"scope": "repo", "rule": "Always run smoke check before deploy"}],
+                        "open_threads": ["Thread A", "Thread B"],
+                    }),
+                ).stdout
+            )["id"]
+            # Promote the rule so it moves to _graduated_rules
+            run_py(script, ["sync-rules", "--dir", str(store), "--no-global", "--promote-ledger"])
+
+            # Prepare sibling transcript.jsonl + transcript_full.jsonl with tool calls
+            logs_dir = Path(tmp) / "logs"
+            logs_dir.mkdir()
+            tr_compact = logs_dir / "transcript.jsonl"
+            tr_compact.write_text(json.dumps({"type": "USER_INPUT", "content": "truncated"}) + "\n", encoding="utf-8")
+            tr_full = logs_dir / "transcript_full.jsonl"
+            tr_full.write_text(
+                json.dumps({"type": "USER_INPUT", "content": "<USER_REQUEST>Patch handler</USER_REQUEST>"}) + "\n"
+                + json.dumps({
+                    "type": "PLANNER_RESPONSE",
+                    "content": "Updated handler.py and ran tests.",
+                    "model": "example-fast-model",
+                    "tool_calls": [
+                        {"name": "edit_file", "args": {"Path": "/repo/handler.py"}},
+                        {"name": "run_command", "args": {"CommandLine": "pytest tests/test_handler.py"}},
+                    ],
+                }) + "\n",
+                encoding="utf-8",
+            )
+            # Enqueue conv-a and conv-b right now (no --min-age-minutes 0 needed with --id)
+            for cid in ("conv-a-1111", "conv-b-2222"):
+                run_py(
+                    script,
+                    ["hook", "--dir", str(store), "--mode", "agy-stop", "--min-steps", "1"],
+                    json.dumps({
+                        "conversationId": cid,
+                        "cwd": str(repo),
+                        "transcriptPath": str(tr_compact),
+                        "terminationReason": "NO_TOOL_CALL",
+                    }),
+                )
+
+            # Temporary agy-conversations store with a fake secret in notes
+            fake_secret = "ghp_AbCdEfGhIjKlMnOpQrStUvWxYz123456"
+            conv_store = Path(tmp) / "agy_conv_store.json"
+            conv_store.write_text(
+                json.dumps({
+                    "conversations": {
+                        "conv-a-1111": {
+                            "status": "waiting",
+                            "priority": "high",
+                            "tags": ["auth", "retry"],
+                            "notes": f"Double-check token={fake_secret}",
+                            "next": [{"text": "Verify timeout fallback", "done": False}],
+                        }
+                    },
+                    "digests": {
+                        "conv-a-1111": {
+                            "one_liner": "Patched handler retry loop.",
+                            "what_was_done": ["Added bounded retry"],
+                            "whats_remaining": ["Verify timeout fallback"],
+                        }
+                    },
+                }),
+                encoding="utf-8",
+            )
+
+            captured_prompt = Path(tmp) / "rich_prompt.txt"
+            mock_agy = Path(tmp) / "mock_agy_append.py"
+            mock_agy.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "if '-p' in sys.argv:\n"
+                "    prompt = sys.argv[sys.argv.index('-p') + 1]\n"
+                f"    open({str(captured_prompt)!r}, 'a', encoding='utf-8').write(prompt + '\\n===SEP===\\n')\n"
+                "    thread = 'Thread A' if 'conv-a-1111' in prompt else 'Thread B'\n"
+                "    print(json.dumps({'structured_output': {\n"
+                "        'action': 'append_only',\n"
+                "        'follow_up_addenda': [{\n"
+                f"            'target_id': '{e1}',\n"
+                "            'note': f'Closed {thread}',\n"
+                "            'closed_threads': [thread]\n"
+                "        }]\n"
+                "    }}))\n",
+                encoding="utf-8",
+            )
+            mock_agy.chmod(0o755)
+
+            env = dict(os.environ)
+            env["AGY_CONVERSATIONS_STORE"] = str(conv_store)
+
+            # Target ONLY conv-a-1111 without passing --min-age-minutes 0
+            p1 = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / script),
+                    "distill",
+                    "--dir", str(store),
+                    "--id", "conv-a-1111",
+                    "--agy-bin", str(mock_agy),
+                ],
+                cwd=str(REPO_ROOT),
+                env=env,
+                text=True,
+                capture_output=True,
+            )
+            self.assertEqual(p1.returncode, 0, p1.stderr)
+            self.assertEqual(json.loads(p1.stdout)["processed"], 1)
+            self.assertEqual(json.loads(run_py(script, ["hook", "--dir", str(store), "--mode", "pending-list"]).stdout)["count"], 1)
+
+            rich_prompt = captured_prompt.read_text(encoding="utf-8")
+            self.assertIn("## Tools & Files Touched", rich_prompt)
+            self.assertIn("/repo/handler.py", rich_prompt)
+            self.assertIn("pytest tests/test_handler.py", rich_prompt)
+            self.assertIn("## Existing Project Guardrails (Do Not Duplicate)", rich_prompt)
+            self.assertIn("Always run smoke check before deploy", rich_prompt)
+            self.assertIn("## Conversation Manager Annotations", rich_prompt)
+            self.assertIn("Patched handler retry loop.", rich_prompt)
+            self.assertNotIn(fake_secret, rich_prompt)
+            self.assertIn("REDACTED", rich_prompt)
+
+            # Verify multi append_only processed count == 2
+            for cid in ("conv-c-3333", "conv-d-4444"):
+                run_py(
+                    script,
+                    ["hook", "--dir", str(store), "--mode", "agy-stop", "--min-steps", "1"],
+                    json.dumps({
+                        "conversationId": cid,
+                        "cwd": str(repo),
+                        "transcriptPath": str(tr_compact),
+                        "terminationReason": "NO_TOOL_CALL",
+                    }),
+                )
+            # Clear conv-b-2222 so the batch tests exactly 2 append_only stubs
+            (store / "pending" / "conv-b-2222.json").unlink(missing_ok=True)
+            p2 = run_py(
+                script,
+                ["distill", "--dir", str(store), "--agy-bin", str(mock_agy), "--min-age-minutes", "0"],
+            )
+            self.assertEqual(p2.returncode, 0, p2.stderr)
+            self.assertEqual(json.loads(p2.stdout)["processed"], 2, p2.stdout)
+
+    def test_sync_rules_preserves_foreign_machine_rules_while_pruning_known_superseded(self):
+        script = "engineering-log/scripts/eng_log.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "store"
+            repo = Path(tmp) / "multi-repo"
+            self._init_git_repo(repo)
+            run_py(script, ["init", "--dir", str(store)])
+
+            rules_dir = repo / ".agents" / "rules"
+            rules_dir.mkdir(parents=True, exist_ok=True)
+            rule_file = rules_dir / "engineering-log-guardrails.md"
+            foreign_line = (
+                "- **Foreign machine rule stays intact** — Originated on another shard. "
+                "_(source: `20261125-0212-045b`, verified/evergreen, seen 1x)_"
+            )
+            rule_file.write_text(
+                "---\n"
+                "trigger: model_decision\n"
+                'description: "Auto-graduated engineering guardrails for multi-repo."\n'
+                "---\n\n"
+                "<!-- AUTO-MANAGED BY engineering-log (eng_log.py sync-rules). Do not hand-edit; update via /engineering-log or append. -->\n\n"
+                "# Learned Guardrails: `multi-repo`\n\n"
+                "> Synced from `~/engineering-log` (1 active rules; superseded/ephemeral rules are pruned automatically).\n\n"
+                f"{foreign_line}\n",
+                encoding="utf-8",
+            )
+
+            # Local entry with 0 repo rules must NOT prune foreign-source rule
+            run_py(
+                script,
+                ["write", "--dir", str(store), "--cwd", str(repo), "--input", "-"],
+                json.dumps({
+                    "title": "Unrelated local session",
+                    "summary": "No repo rules yet.",
+                    "project": "multi-repo",
+                    "session_shape": "build",
+                    "outcome": "resolved",
+                    "confidence": "verified",
+                    "shelf_life": "evergreen",
+                }),
+            )
+            sr1 = json.loads(run_py(script, ["sync-rules", "--dir", str(store), "--project", "multi-repo", "--no-global"]).stdout)
+            self.assertEqual(sr1["files"][0]["status"], "unchanged", sr1)
+            self.assertTrue(rule_file.is_file())
+            self.assertIn("Foreign machine rule stays intact", rule_file.read_text(encoding="utf-8"))
+
+            # Local verified/evergreen rule coexists alongside foreign-source rule
+            local_eid = json.loads(
+                run_py(
+                    script,
+                    ["write", "--dir", str(store), "--cwd", str(repo), "--input", "-"],
+                    json.dumps({
+                        "title": "Local rule entry",
+                        "summary": "Adds a local rule.",
+                        "project": "multi-repo",
+                        "session_shape": "build",
+                        "outcome": "resolved",
+                        "confidence": "verified",
+                        "shelf_life": "evergreen",
+                        "rule_candidates": [{"scope": "repo", "rule": "Local verified guardrail"}],
+                    }),
+                ).stdout
+            )["id"]
+            sr2 = json.loads(run_py(script, ["sync-rules", "--dir", str(store), "--project", "multi-repo", "--no-global"]).stdout)
+            self.assertEqual(sr2["files"][0]["rule_count"], 2, sr2)
+            txt2 = rule_file.read_text(encoding="utf-8")
+            self.assertIn("Local verified guardrail", txt2)
+            self.assertIn("Foreign machine rule stays intact", txt2)
+
+            # Superseding local entry prunes ONLY the known superseded rule, keeping foreign rule
+            run_py(
+                script,
+                ["write", "--dir", str(store), "--cwd", str(repo), "--input", "-"],
+                json.dumps({
+                    "title": "Supersede local rule",
+                    "summary": "Replaces local rule entry.",
+                    "project": "multi-repo",
+                    "session_shape": "pivot",
+                    "outcome": "resolved",
+                    "confidence": "verified",
+                    "shelf_life": "evergreen",
+                    "links": [{"rel": "supersedes", "target_id": local_eid}],
+                }),
+            )
+            sr3 = json.loads(run_py(script, ["sync-rules", "--dir", str(store), "--project", "multi-repo", "--no-global"]).stdout)
+            self.assertEqual(sr3["files"][0]["rule_count"], 1, sr3)
+            txt3 = rule_file.read_text(encoding="utf-8")
+            self.assertNotIn("Local verified guardrail", txt3)
+            self.assertIn("Foreign machine rule stays intact", txt3)
+
+            # Explicit --prune-unknown-sources removes the foreign rule and prunes empty file
+            sr4 = json.loads(
+                run_py(
+                    script,
+                    ["sync-rules", "--dir", str(store), "--project", "multi-repo", "--no-global", "--prune-unknown-sources"],
+                ).stdout
+            )
+            self.assertEqual(sr4["files"][0]["status"], "pruned", sr4)
+            self.assertFalse(rule_file.exists())
+
 
 class TestResearchJournaler(unittest.TestCase):
     def test_dry_run_templates_and_scrubbing(self):

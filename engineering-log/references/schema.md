@@ -21,6 +21,7 @@ Default store root: `$ENGINEERING_LOG_DIR`, falling back to `~/engineering-log/`
 ├── pending/                                   # Unlogged session/artifact bookmarks for distillation
 └── state/                                     # Local ephemeral runtime state (gitignored)
     ├── recall_state.json                      # Per-entry injection counts & cooldown timestamps
+    ├── session_heads.json                     # Initial session HEAD commits captured on agy-start
     ├── processed_convs.json                   # Processed/skipped/failed bookmark IDs
     └── distill.lock                           # Non-blocking flock guard for nightly distill
 ```
@@ -30,13 +31,16 @@ Exact layout:
 - `entries/YYYY/MM/<entry_id>_<slug>.md` — Portable Markdown with YAML frontmatter and standard relative links.
 - `ledgers/<stream_id>.jsonl` — Append-only JSONL shard (`--stream` > `$ENGINEERING_LOG_STREAM` > `<user>-<hostname>`). Each machine or teammate writes only to its own shard so `git pull --rebase` never conflicts.
 - `pending/<conv_id>.json` — Lightweight bookmarks written by `Stop` (`agy-stop`), `SessionEnd`, or `artifact-bookmark` hooks for sessions/dossiers queued for `eng_log.py distill`.
-- `state/` — Machine-local ephemeral files (`recall_state.json`, `processed_convs.json`, `distill.lock`), ignored by `.gitignore`.
+- `state/` — Machine-local ephemeral files (`recall_state.json`, `session_heads.json`, `processed_convs.json`, `distill.lock`), ignored by `.gitignore`.
 
 ### Rule Graduation & `sync-rules` / `distill` Lifecycle
 - `rule_candidates[]` items accept an optional `globs` array (list of non-empty strings) alongside `scope`, `rule`, and `rationale`.
+- Rules without `globs` graduate into `trigger: model_decision` files (`.agents/rules/engineering-log-guardrails.md` and `~/.gemini/config/rules/engineering-log-global-guardrails.md`). Rules with `globs` normalize into Antigravity comma-separated patterns (brace-expanded, relative paths prefixed with `**/`) and graduate into `trigger: glob` files (`engineering-log-glob-*.md` and `engineering-log-global-glob-*.md`). Stale managed glob files are pruned automatically.
+- `sync-rules` caps each scope at `--max-rules` (default `25`) and caps each generated rule file at `22,000` bytes (reporting `overflow_rules_count` without promoting omitted rules).
+- `sync-rules` preserves bullets in managed files whose `source` entry ID is absent from the local store (preventing unsynced machines from clobbering each other's repo guardrails) unless `--prune-unknown-sources` is passed.
 - When `append` includes `promoted_rules`, matching candidates are moved from `rule_candidates` into internal `_graduated_rules` during ledger folding: they leave `INDEX.md`'s **Promotable Rule Candidates** section while keeping lineage for idempotent `sync-rules` and automatic pruning when source entries are superseded or marked `ephemeral`.
 - `sync-rules` graduates rules from active non-superseded, non-ephemeral entries when `confidence == "verified" && shelf_life == "evergreen"`, when the normalized rule recurs across `>= --min-recurrence` distinct non-hypothesis entries (default `2`), or when already promoted on an active entry.
-- `distill` acquires `state/distill.lock`, compiles secret-scrubbed evidence packets (transcripts/artifacts + git commit range + prior active entries), invokes headless `agy -p` with `ENGINEERING_LOG_HOOK_SKIP=1`, commits validated entries/addenda, caps retries at 3 per poison stub, and optionally runs `sync-rules`.
+- `distill` acquires `state/distill.lock`, compiles secret-scrubbed evidence packets (preferring `transcript_full.jsonl`, tool/file summaries, git commit range, prior active entries + `_graduated_rules`, and optional `agy-conversations` annotations), invokes headless `agy -p` with `ENGINEERING_LOG_HOOK_SKIP=1`, preserves the stub's `git_snapshot` (avoiding next-morning git drift), cleans up ephemeral `agy -p` conversations, commits validated entries/addenda, caps retries at 3 per poison stub, and optionally runs `sync-rules`.
 
 ### Scaling Coordinates (`scope` + `visibility`)
 - **Solo multi-machine / multi-harness**: Slice by `actor.machine`, `actor.harness`, `actor.model`, and `project`.
