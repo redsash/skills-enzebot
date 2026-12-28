@@ -40,7 +40,7 @@ Exact layout:
 - `sync-rules` preserves bullets in managed files whose `source` entry ID is absent from the local store (preventing unsynced machines from clobbering each other's repo guardrails) unless `--prune-unknown-sources` is passed.
 - When `append` includes `promoted_rules`, matching candidates are moved from `rule_candidates` into internal `_graduated_rules` during ledger folding: they leave `INDEX.md`'s **Promotable Rule Candidates** section while keeping lineage for idempotent `sync-rules` and automatic pruning when source entries are superseded or marked `ephemeral`.
 - `sync-rules` graduates rules from active non-superseded, non-ephemeral entries when `confidence == "verified" && shelf_life == "evergreen"`, when the normalized rule recurs across `>= --min-recurrence` distinct non-hypothesis entries (default `2`), or when already promoted on an active entry.
-- `distill` acquires `state/distill.lock`, compiles secret-scrubbed evidence packets (preferring `transcript_full.jsonl`, tool/file summaries, git commit range, prior active entries + `_graduated_rules`, and optional `agy-conversations` annotations), invokes headless `agy -p` with `ENGINEERING_LOG_HOOK_SKIP=1`, preserves the stub's `git_snapshot` (avoiding next-morning git drift), cleans up ephemeral `agy -p` conversations, commits validated entries/addenda, caps retries at 3 per poison stub, and optionally runs `sync-rules`.
+- `distill` acquires `state/distill.lock`, compiles secret-scrubbed evidence packets (preferring `transcript_full.jsonl`, tool/file summaries, git commit range, prior active entries + `_graduated_rules`, and optional `agy-conversations` annotations), invokes headless `agy -p` with `ENGINEERING_LOG_HOOK_SKIP=1`, preserves the stub's `git_snapshot` (avoiding next-morning git drift), anchors `rule_candidates` in contrastive `dead_end`/`belief_revision` evidence rather than imitating smooth-run habits, cleans up ephemeral `agy -p` conversations, commits validated entries/addenda, caps retries at 3 per poison stub, and optionally runs `sync-rules`.
 
 ### Scaling Coordinates (`scope` + `visibility`)
 - **Solo multi-machine / multi-harness**: Slice by `actor.machine`, `actor.harness`, `actor.model`, and `project`.
@@ -63,7 +63,7 @@ Exact layout:
 | `visibility` | `private`, `team`, `org`, `public` | Federation & sharing boundary |
 | `verification` | `none`, `manual`, `automated-test`, `benchmark` | How the outcome was verified |
 | `telemetry.agent_impact` | `force-multiplier`, `helpful`, `neutral`, `drag`, `derailed` | Net human-agent collaboration impact |
-| `telemetry.agent_failure_modes[]` | `hallucinated-api`, `unverified-assumption`, `rabbit-hole`, `context-drift`, `ignored-constraint`, `over-engineered`, `tool-error`, `env-blind`, `scope-creep` | Observed agent failure patterns |
+| `telemetry.agent_failure_modes[]` | `hallucinated-api`, `unverified-assumption`, `rabbit-hole`, `context-drift`, `ignored-constraint`, `over-engineered`, `tool-error`, `env-blind`, `scope-creep`, `duplicate-work`, `handoff-loss` | Observed agent failure patterns (`duplicate-work` / `handoff-loss` track multi-agent collisions and dropped handoffs) |
 | `telemetry.unsticking_catalyst` | `minimal-repro`, `read-source`, `model-switch`, `human-insight`, `fresh-context`, `bisect`, `spec-lookup`, `tool-switch`, `rubber-duck`, `none` | What broke the logjam |
 | `links[].rel` | `builds_on`, `supersedes`, `contradicts`, `same_root_cause`, `spawns` | Typed directed graph edge |
 

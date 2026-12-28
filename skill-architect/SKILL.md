@@ -22,14 +22,14 @@ Meta-skill for designing, scaffolding, auditing, and validating durable agent sk
 ## Quick Reference & Bundled Tools
 
 - **Core References** (load on demand):
-  - [Harness Layering, Invocation & Model Tiers](references/harness-layering.md) — Gate 0 rubric (Skill vs. Rule vs. Native Workflow vs. Subagent vs. Hook vs. CLI), invocation modes, model tiers.
+  - [Harness Layering, Invocation & Model Tiers](references/harness-layering.md) — Gate 0 rubric (Skill vs. Rule vs. Native Workflow vs. Subagent vs. Hook vs. CLI), invocation modes, model tiers, multi-agent scaling bounds, and structured protocols.
   - [Open Skills Specification & Antigravity Conventions](references/open-skills-spec.md) — Manifest schema, `.agents/skills/` discovery, progressive disclosure budgets.
   - [AI Agent Skills Taxonomy & Classification Guide](references/taxonomy-guide.md) — Faceted `phase` / `modality` / `domain` / `interaction` coordinates.
-  - [Skill Authoring Best Practices](references/best-practices.md) — Guardrail-debt pruning vs. durable leverage, fragility calibration, Plan → Verify → Iterate.
+  - [Skill Authoring Best Practices](references/best-practices.md) — Guardrail-debt pruning vs. durable leverage, example-value contamination, fragility calibration, Plan → Verify → Iterate.
   - [Description Optimization & Trigger Accuracy](references/description-optimization.md) — Third-person precision, non-triggers, collision checks, trigger evals.
   - [Script Engineering for Skills](references/script-patterns.md) — `--help`-first CLI contract, stream segregation, PEP 723, resilience.
   - [Mermaid Diagram Clean Syntax & Linting Guide](references/mermaid-linting.md) — Strict syntax rules and offline Python linting via `lint_mermaid.py`.
-  - [Evaluation & Quality Benchmarking](references/eval-methodology.md) — Comparative `with_skill` vs. `without_skill` grading, multi-run reliability, cross-model transfer, and adaptive variant racing.
+  - [Evaluation & Quality Benchmarking](references/eval-methodology.md) — Comparative `with_skill` vs. `without_skill` grading, multi-run reliability, cross-model transfer, matched-budget solo best-of-$N$, contrastive trace extraction, and adaptive variant racing.
 - **Templates**:
   - [SKILL.md Starter Template](assets/skill_template.md)
   - [Evals JSON Starter Template](assets/evals_template.json)
@@ -111,7 +111,7 @@ python3 scripts/lint_mermaid.py <path-to-skill> --fix
 1. **Automated Structural & Collision Gate**: Run `validate_skill.py <skill-dir>` (and `--all .` when touching triggers). Resolve security hygiene warnings (concealment wording discouraging source inspection, `npx -y` downloads), portability issues, `evals/` fixture errors, broken links, orphan files, Mermaid errors, and sibling collisions.
 2. **Guardrail-Debt Pruning**: Apply the Litmus Test (*"Would a frontier agent get this wrong without this?"*). Cut reasoning micromanagement, generic advice, and bloated inline templates; keep invariants, gotchas, decision trees, and hard exit gates.
 3. **Context & Script Transparency Audit**: If body > 250 lines, offload schemas/examples to `references/` or `examples/`. Ensure bundled scripts expose concise `--help` output while permitting source inspection, and extract recurring ad-hoc boilerplate into tested scripts.
-4. **Trace-Driven Hardening**: Review failed transcripts and convert recurring mistakes into concrete `Gotchas` or deterministic script checks.
+4. **Trace-Driven Hardening (Contrastive)**: Diff passing vs. failing transcripts on the *same* prompt (avoid copying incidental habits from passing runs alone) and convert recurring mistakes into concrete `Gotchas` or deterministic script checks.
 
 ---
 
@@ -126,4 +126,4 @@ python3 scripts/lint_mermaid.py <path-to-skill> --fix
 ## Workflow 4: Script Engineering & Output Quality Benchmarking
 
 - **Bundled Scripts (`scripts/`)**: Must be non-interactive (CLI flags/stdin only), expose concise `--help` with examples, separate `stdout` (machine data) from `stderr` (diagnostics), use stdlib or PEP 723 dependencies, avoid silent unpinned downloads (`npx -y`), support `--dry-run` for mutations, and follow the `--help`-first transparent CLI contract (see [Script Patterns](references/script-patterns.md)).
-- **Quality Evals (`evals/evals.json`)**: Define 2–5 realistic test cases with objective assertions; compare `with_skill/` vs. `without_skill/` (or `old_skill/`) in an isolated workspace, grade with evidence in `grading.json`, and verify pass-rate gain justifies token cost in `benchmark.json`. For multi-variant tuning or persona/`lens` skills, check multi-run signal-vs-noise reliability, test cross-model transfer across at least two tiers, and prune dominated candidates adaptively (see [Eval Methodology](references/eval-methodology.md)).
+- **Quality Evals (`evals/evals.json`)**: Define 2–5 realistic test cases with objective assertions; compare `with_skill/` vs. `without_skill/` (or `old_skill/`) in an isolated workspace, grade with evidence in `grading.json`, and verify pass-rate gain justifies token cost in `benchmark.json`. For multi-agent/`/swarm` skills, benchmark against a **matched-budget solo best-of-$N$** baseline with failure-inclusive token efficiency; for multi-variant tuning or persona/`lens` skills, check multi-run signal-vs-noise reliability, test cross-model transfer across at least two tiers, and prune dominated candidates adaptively (see [Eval Methodology](references/eval-methodology.md)).

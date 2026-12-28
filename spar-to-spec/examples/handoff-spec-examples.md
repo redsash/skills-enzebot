@@ -138,6 +138,10 @@ Orchestrator (Planner + Fast/Local Executor) — Three loosely coupled modules (
   - Embedding provider is injected behind a pure `embed(texts: list[str]) -> list[list[float]]` callable so tests run deterministically with a stub embedder.
 - **Subsystem 3 — Query & Scan CLI (owns argument parsing, stdout/stderr formatting & exit codes; no raw SQL):**
   - Commands: `scan --vault <dir> --db <path> [--prune]`, `search --db <path> --query <text> [--mode fts|hybrid] [--json]`, both supporting `--help`.
+- **Multi-Agent Coordination Rules (when executed in parallel):**
+  - *Disjoint Partition Ownership:* Assign Subsystem 1, Subsystem 2, and Subsystem 3 to separate workers up front—no worker touches another subsystem's files or duplicates the first-listed module.
+  - *Coverage-Scoped Dead-End Reporting:* Any worker declaring *"no PDF extractor available"* or *"no callers found"* must list exact commands/paths inspected and unchecked areas before peers drop a fallback path.
+  - *Max-of-Team Verified Outcome:* Integration passes when the combined artifact clears the Objective Done Criteria tests below—workers do not redundantly re-implement or vote on each other's modules.
 
 ## Open Degrees of Freedom
 - Specific chunk size and overlap heuristics within bounded token limits.

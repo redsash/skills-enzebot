@@ -4,6 +4,43 @@ All notable changes to `skills-enzebot` are documented in this file. The format 
 
 ---
 
+## [2026-12-28] — Research-Driven Skill Improvements (`arXiv:2611.08615v2`)
+
+Applied empirical multi-agent coordination, scaling, failure-mode, and matched-budget evaluation findings from **Jha et al. (UW / Ai2, Dec 2026)**, *$s^3$: Simple Scaling of Swarms via Cooperative Multi-agent RL* ([HTML](https://arxiv.org/html/2611.08615v2) | [Abstract](https://arxiv.org/abs/2611.08615)).
+
+Full technical analysis, scaling tables, Appendix K trace findings, caveats, the 12-skill audit matrix, and the Gate 0 new-skill verdict live in [docs/research/2026-12-28-arxiv-2611-08615-s3-swarm-rl.md](./docs/research/2026-12-28-arxiv-2611-08615-s3-swarm-rl.md).
+
+### Summary of Paper Findings & Caveats
+
+1. **Two Scaling Regimes & Matched-Budget Bar:** Private-information aggregation decays exponentially with team size ($P_{\mathrm{coord}}(N) \le \min(1, N q^{N-1})$, $2^{N-1}$ inbox states, $N(N-1)$ deliveries), while parallel exploration must beat matched-budget solo best-of-$N$. At $N=4$, `s3` solves `93.2%` of aggregation problems vs. `34.9%` (`online SFT`) and `12.5%` (`individual reward`) and generalizes through $N=12$ (`>20–25×` at $N=8$). In exploration, `s3` (`89.6%`) cuts overlap nearly in half vs. `no communication` (`70.3%`, `+19.3 pp`), trails solo at $N=1$ (`-8.3 pp`), beats solo significantly post-Bonferroni at $N=6$ (`+7.29 pp`, `d_z=1.71`), and loses token efficiency at $N \ge 8$ (`-0.60` to `-0.78`).
+2. **Push-First & Interruption Paralysis:** Under `s3`, read-before-send falls `20% → 0.4%` (`-7.6 pp` correlation with success); verbose first thoughts interrupted by notifications never send in `37–42%` of cases (`54%` under individual reward).
+3. **Duplicate Claims & False Exhausted-Branch Poisoning:** Identical agents share ordering bias (`99.9%` Door #1); duplicate branch claims are the #1 negative predictor (`-10.4 pp`/SD). Exhausted reports at 100% coverage are `0%` false, whereas ≤50%-coverage reports are `13%` false (`65%` still claiming full inspection), appearing in `32%` of failed `s3` teams (`89% → 61%` drop).
+4. **Public-Goods Silence, Post-Collection Errors & Contrastive Learning:** Individual reward causes silence in aggregation (`74%` of failures); `83%` of mature `s3` aggregation failures happen *after* full collection; literal prompt example `"forty-two"` caused `25%` of misstated values; contrastive team-relative RL (`93.2%`) crushes `online SFT` imitation (`34.9%`).
+5. **Key Caveats:** Small models (`Qwen3-0.6B`/`1.7B`) on synthetic tasks, single training run per condition, Bonferroni caveat on $N=4$ exploration vs. solo (`+9.38 pp`, n.s. post-Bonf.), and weight RL vs. frozen-model context rot—only structural topology, protocol primitives, failure guards, and evaluation baselines transfer cleanly.
+
+### Complete 12-Skill Evaluation Summary & Gate 0 Verdict
+
+- **Tier 1 — Upgraded (3):** `spar-to-spec` (information topology sizing + multi-agent seam invariants), `skill-architect` (scaling bounds, structured protocols, example-value contamination, matched-budget solo best-of-$N$, contrastive trace extraction), `deeply-investigate` (disjoint parallel subagent partitioning, coverage-provenance on negative claims, synthesis reconciliation).
+- **Tier 2 — Upgraded (3):** `competing-hypothesis` (coverage provenance on elimination claims / false exhausted-branch gotcha), `engineering-log` (`duplicate-work` + `handoff-loss` failure modes + contrastive `rule_candidates` distill guidance), `perspectives` (push-before-read escalation + max-of-team vs. panel-consensus phrasing).
+- **Tier 3 — Deliberately Unchanged (6):** `quant-edge-auditor`, `strategic-thinking-5d`, `research-journaler`, `human-readable`, `cad-floorplan-designer`, `discord-webhook-script-writer`.
+- **Gate 0 New-Skill Verdict:** No new skill added. Generic `swarm-coordinator` fails Gate 0 (native `/swarm`, `/teamwork`, `run_workflow` own orchestration); conditional future `swarm-telemetry-auditor` is deferred per Rule of Three.
+
+### Added
+- [`docs/research/2026-12-28-arxiv-2611-08615-s3-swarm-rl.md`](./docs/research/2026-12-28-arxiv-2611-08615-s3-swarm-rl.md) — Full `arXiv:2611.08615v2` dossier, scaling and Appendix K tables, caveats, 12-skill matrix, and Gate 0 verdict.
+- `spar-to-spec/evals/evals.json` (eval #4), `skill-architect/evals/evals.json` (eval #5), `engineering-log/evals/evals.json` (eval #7).
+- `tests/test_repo.py` — `test_multi_agent_failure_modes_and_contrastive_distill_prompt`.
+
+### Changed
+- **`spar-to-spec`**: Updated `SKILL.md` (Phase 3 Information Topology & Scaling Check, Phase 4 & Output Contract Multi-Agent anti-failure invariants, *Do not over-swarm* Gotcha) and `examples/handoff-spec-examples.md` (Example 3 Multi-Agent Coordination Rules).
+- **`skill-architect`**: Updated `references/harness-layering.md`, `references/eval-methodology.md`, `references/best-practices.md`, and `SKILL.md`.
+- **`deeply-investigate`**: Updated `SKILL.md` (disjoint partitioning, coverage provenance, reconciliation check, false dead-end gotcha), `examples/dossier-template.md`, and `evals/evals.json`.
+- **`competing-hypothesis`**: Updated `SKILL.md` (coverage provenance on elimination claims and tightened Absence-of-Evidence gotcha) and `evals/evals.json`.
+- **`engineering-log`**: Added `"duplicate-work"` and `"handoff-loss"` to `AGENT_FAILURE_MODES` and contrastive `rule_candidates` guidance in `scripts/eng_log.py` (`cmd_distill`), `references/schema.md`, and `SKILL.md`.
+- **`perspectives`**: Added push-before-read guidance to Step 3 *Lean 2-Agent Escalation* and clarified max-of-team vs. panel-consensus phrasing in Step 4 of `SKILL.md`.
+- **`README.md`**: Linked the `arXiv:2611.08615v2` research dossier under *Changelog & Research Notes*.
+
+---
+
 ## [2026-12-27] — Engineering Log Hardening & Multi-Machine Rule Sync
 
 Hardened `engineering-log`'s closed self-learning loop (`agy-start` → `agy-stop` → `distill` → `sync-rules`), aligned all subcommands with `skill-architect`'s `--help`-first contract, and prevented unsynced machines from clobbering each other's committed repo guardrails.

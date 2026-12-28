@@ -1340,6 +1340,84 @@ class TestEngineeringLog(unittest.TestCase):
             self.assertEqual(sr4["files"][0]["status"], "pruned", sr4)
             self.assertFalse(rule_file.exists())
 
+    def test_multi_agent_failure_modes_and_contrastive_distill_prompt(self):
+        script = "engineering-log/scripts/eng_log.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "store"
+            repo = Path(tmp) / "swarm-repo"
+            self._init_git_repo(repo)
+            self.assertEqual(run_py(script, ["init", "--dir", str(store)]).returncode, 0)
+
+            w = run_py(
+                script,
+                ["write", "--dir", str(store), "--cwd", str(repo), "--input", "-"],
+                json.dumps({
+                    "title": "Swarm retry audit",
+                    "summary": "Two workers duplicated file review and one dropped a finding.",
+                    "project": "swarm-repo",
+                    "session_shape": "diagnostic",
+                    "outcome": "resolved",
+                    "confidence": "verified",
+                    "shelf_life": "evergreen",
+                    "telemetry": {
+                        "agent_impact": "drag",
+                        "agent_failure_modes": ["duplicate-work", "handoff-loss"],
+                        "unsticking_catalyst": "read-source",
+                    },
+                }),
+            )
+            self.assertEqual(w.returncode, 0, w.stderr)
+
+            val = run_py(script, ["validate", "--dir", str(store)])
+            self.assertEqual(val.returncode, 0, val.stderr)
+
+            st_proc = run_py(script, ["stats", "--dir", str(store), "--format", "json"])
+            self.assertEqual(st_proc.returncode, 0, st_proc.stderr)
+            st = json.loads(st_proc.stdout)
+            fm_counts = {item["mode"]: item["count"] for item in st["top_failure_modes"]}
+            self.assertEqual(fm_counts.get("duplicate-work"), 1, fm_counts)
+            self.assertEqual(fm_counts.get("handoff-loss"), 1, fm_counts)
+
+            art = Path(tmp) / "swarm-notes.md"
+            art.write_text("# Swarm Notes\nWorkers collided on first file.\n", encoding="utf-8")
+            run_py(
+                script,
+                ["hook", "--dir", str(store), "--mode", "artifact-bookmark"],
+                json.dumps({
+                    "cwd": str(repo),
+                    "artifact_path": str(art),
+                    "id": "swarm-art-1",
+                    "project": "swarm-repo",
+                }),
+            )
+
+            captured_path = Path(tmp) / "captured.json"
+            mock_agy = Path(tmp) / "mock_agy_capture.py"
+            mock_agy.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                "from pathlib import Path\n"
+                "args = sys.argv[1:]\n"
+                "prompt = args[args.index('-p') + 1]\n"
+                "schema_path = args[args.index('--json-schema') + 1]\n"
+                "schema = json.loads(Path(schema_path).read_text(encoding='utf-8'))\n"
+                f"Path({str(captured_path)!r}).write_text(json.dumps({{'prompt': prompt, 'schema': schema}}), encoding='utf-8')\n"
+                "print(json.dumps({'structured_output': {'action': 'skip_trivial', 'reason': 'test capture'}}))\n",
+                encoding="utf-8",
+            )
+            mock_agy.chmod(0o755)
+
+            distill_proc = run_py(
+                script,
+                ["distill", "--dir", str(store), "--agy-bin", str(mock_agy), "--min-age-minutes", "0"],
+            )
+            self.assertEqual(distill_proc.returncode, 0, distill_proc.stderr)
+            captured = json.loads(captured_path.read_text(encoding="utf-8"))
+            self.assertIn("Ground rule_candidates in contrastive evidence", captured["prompt"])
+            enum_modes = captured["schema"]["properties"]["entry"]["properties"]["telemetry"]["properties"]["agent_failure_modes"]["items"]["enum"]
+            self.assertIn("duplicate-work", enum_modes)
+            self.assertIn("handoff-loss", enum_modes)
+
 
 class TestResearchJournaler(unittest.TestCase):
     def test_dry_run_templates_and_scrubbing(self):

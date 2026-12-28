@@ -44,11 +44,11 @@ An epistemic flight recorder and cross-project second-brain capture engine. Dist
 ## Epistemic Principles
 
 1. **Anti-Smoothing (Capture the Delta, Not a Victory Story)**:
-   Never launder a chaotic session into "we diagnosed X and fixed Y." Explicitly record `belief_revisions` (`assumed` → `contradicted_by` → `revised_model`) and `dead_ends` (exact `error_signature` + `why_failed`).
+   Never launder a chaotic session into "we diagnosed X and fixed Y." Explicitly record `belief_revisions` (`assumed` → `contradicted_by` → `revised_model`) and `dead_ends` (exact `error_signature` + `why_failed`), and anchor `rule_candidates` in contrastive `dead_ends` or `belief_revisions` (what separated failure from success) rather than copying incidental habits from smooth resolved runs.
 2. **Never Fabricate Metrics**:
    Let `eng_log.py context` harvest git/semantic ground truth (`files_changed`, `sem` entities, `inspect` risk tiers). If a metric cannot be observed (e.g., non-git workspace or uncalibrated rating), emit `null` or omit — never guess.
 3. **Measure the Terrain and Loop, Never the Person**:
-   Use `telemetry` (`agent_impact`, `agent_failure_modes`, `unsticking_catalyst`) to evaluate codebases, tools, models, and workflows — not human productivity.
+   Use `telemetry` (`agent_impact`, `agent_failure_modes`, `unsticking_catalyst`) to evaluate codebases, tools, models, and workflows — not human productivity. Tag multi-agent/`/swarm` breakdowns with `duplicate-work` (colliding parallel exploration) or `handoff-loss` (dropped peer findings, unverified dead-end claims, or merge omissions).
 4. **Non-Code Sessions Are First-Class**:
    Architecture brainstorms, doc reviews, and design spikes without git work cleanly (`session_shape: brainstorm`, `git: null`, `code_semantics: null`).
 

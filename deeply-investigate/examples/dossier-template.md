@@ -19,6 +19,7 @@
 ## 3. Gap Analysis & Resolved Prerequisites
 - Foundational concepts, protocols, or platform dependencies uncovered that were not explicit in the original prompt.
 - Misconceptions corrected (e.g., "Feature X is often described as Y, but the spec shows it operates as Z").
+- **Verified Negative Findings & Scope**: `[Claimed absence]` — verified across `[exact files / queries / spec sections / version]`.
 
 ## 4. Primary Source Reference Index
 | Source / Spec / Repo | Entity / Authority | Specific Anchor / Section | Key Takeaway |

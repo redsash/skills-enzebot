@@ -44,6 +44,8 @@ Skills written for earlier small models often accumulate procedural micromanagem
 
 > **Persona Fragility**: Responsiveness to trait/persona system prompts varies by an order of magnitude across models (and drops sharply on smaller or less persona-sensitive models). Treat persona cues as optional framing enhancements, never as the sole enforcement mechanism for critical behavior.
 
+> **Example-Value Contamination**: Literal example values placed inside inline `SKILL.md` rules leak verbatim into agent outputs (in Jha et al., 2026, [arXiv:2611.08615](https://arxiv.org/abs/2611.08615), a single hypothetical `"forty-two"` caused 25% of misstated values across learners). Use symbolic placeholders (`<N>`, `<SERVICE_SLUG>`) inside inline instructions, offload realistic values to `examples/`, and label unavoidable inline literals as hypothetical.
+
 ---
 
 ## 3. Core Agentic Workflow & Calibrating Prescriptiveness

@@ -139,11 +139,16 @@ Persona sensitivity varies sharply across LLM families (e.g., high reliability o
 ### Adaptive Elimination (Best-Arm Racing) & Selection-Bias Guard
 When screening many prompt, rubric, or description variants, uniform budget allocation wastes evaluations on clearly dominated candidates. Eliminate inferior variants progressively using confidence bounds once their upper bound drops below the leader's lower bound, concentrating remaining runs on close contenders. When inspecting trait-level or component-level main effects afterward, compute them strictly from the **unpruned initial rounds** (before any candidate is eliminated) to avoid winner's-curse selection bias.
 
+### Multi-Agent Matched-Budget Benchmarking & Token Efficiency
+Any skill that spawns subagents, `/swarm`, or `run_workflow` can look stronger simply by burning extra inference compute.
+- **Matched-Budget Solo / Best-of-$N$ Baseline**: Always compare multi-agent skill runs against independent solo attempts with the same total rollout/token budget (see Jha et al., 2026, [arXiv:2611.08615](https://arxiv.org/abs/2611.08615)).
+- **Failure-Inclusive Token Efficiency**: Track $\mathrm{eff} = \mathrm{SR} \cdot B / \bar{T}$, where $\mathrm{SR}$ is solve rate, $B$ is the total token allowance, and $\bar{T}$ is mean generated tokens across *all* attempts including failures. If scoring with a cost penalty, charge tokens only on passing runs—penalizing failed runs incentivizes premature quitting instead of thorough search.
+
 ---
 
 ## 7. The Iterative Refinement Loop
 
 1. **Review Failed Assertions**: Pinpoint missing instructions or ambiguous phrasing.
-2. **Review Transcripts**: If the agent took circular or unproductive steps, streamline instructions or provide a bundled script.
+2. **Review Transcripts (Contrastive Trace Extraction)**: Never distill new skill instructions solely by copying patterns from passing runs—imitating successes reinforces incidental redundant chatter (mirroring why online SFT trails contrastive RL). Diff passing vs. failing traces on the *same* eval prompt to isolate what actually separated outcomes.
 3. **Prune Ineffective Rules**: If an assertion passes in both `with_skill` and `without_skill`, the agent already knows how to do it—delete unnecessary instructions to save context.
 4. **Update & Re-run**: Increment to `iteration-<N+1>/` and evaluate the delta.

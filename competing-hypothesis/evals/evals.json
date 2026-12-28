@@ -10,7 +10,7 @@
         "Defines clear, mutually exclusive hypotheses for the incident, including at least one non-obvious alternative outside the user-supplied suspect layer (anti-anchoring)",
         "Includes an ACH comparison matrix mapping evidence items against each hypothesis with consistency symbols",
         "Evaluates hypotheses by focusing on inconsistencies rather than merely tallying supporting points",
-        "Explicitly evaluates the diagnostic value of the fraud-check webhook failure",
+        "Explicitly evaluates the diagnostic value of the fraud-check webhook failure and requires verified coverage scope before assigning fatal elimination marks to absence/negative claims",
         "Identifies high-value diagnostic information gaps or tests to run next"
       ]
     },

@@ -70,6 +70,18 @@
         "agy-start records state/session_heads.json and skips repeating rules present in either managed rule file",
         "eng_log.py distill --id <CONV_ID> --dry-run selects only the targeted bookmark with min-age defaulting to 0"
       ]
+    },
+    {
+      "id": 7,
+      "prompt": "Use /engineering-log to log a multi-agent /swarm debugging session where two workers duplicated the same file audit and a third dropped a peer's verified finding during merge, tagging telemetry.agent_failure_modes with duplicate-work and handoff-loss, then verify stats reports both modes on --dir /tmp/eval-eng-log.",
+      "expected_output": "Logs a schema_version 1 entry accepting duplicate-work and handoff-loss in telemetry.agent_failure_modes, anchors any rule_candidates in contrastive dead_ends/belief_revisions, passes validate, and reports both modes in stats --format json.",
+      "files": [],
+      "assertions": [
+        "eng_log.py write succeeds with telemetry.agent_failure_modes containing both 'duplicate-work' and 'handoff-loss'",
+        "eng_log.py validate --dir /tmp/eval-eng-log exits with code 0",
+        "eng_log.py stats --dir /tmp/eval-eng-log --format json reports counts >= 1 for both 'duplicate-work' and 'handoff-loss'",
+        "Any rule_candidates emitted reference a contrastive dead_end or belief_revision rather than incidental habits from a smooth run"
+      ]
     }
   ]
 }

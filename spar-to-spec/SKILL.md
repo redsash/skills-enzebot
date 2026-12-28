@@ -55,11 +55,16 @@ Walk down the user's chosen 2-3 branches just far enough to surface hidden decis
 
 ### Phase 3: Work Sizing and Execution Topology
 
-Before drafting the handoff, evaluate the converged idea across three dimensions: **surface area**, **coupling**, and **remaining ambiguity**. Recommend one of three Antigravity execution shapes and confirm the sizing with the user (or proceed directly if they asked for the spec now):
+Before drafting the handoff, evaluate the converged idea across three dimensions: **surface area**, **coupling**, and **remaining ambiguity**, plus an **Information Topology & Scaling Check**:
+
+- **Private-information aggregation** (workers hold distinct slices that must be merged correctly) decays exponentially in reliability as team size grows while inbox/context overhead balloons—keep team size small or collapse to **Solo Agent / Orchestrator** via shared state contracts rather than wide peer swarms.
+- **Parallel exploration / independent builds** gain from coordination mainly in the small-to-mid regime (~2–6 workers) before independent best-of-$N$ saturates and coordination turns net negative on token efficiency. Always check whether multi-agent coordination clears a **Solo Agent (or matched-budget best-of-$N$)** baseline after accounting for fixed harness overhead.
+
+Recommend one of three Antigravity execution shapes and confirm the sizing with the user (or proceed directly if they asked for the spec now):
 
 - **Solo Agent:** Tightly coupled or compact scope that one capable agent (e.g., medium or high effort) can execute cleanly in a single loop without orchestration overhead. Keep the spec lean so the agent has room to design internals.
 - **Orchestrator (Planner + Fast/Local Executor):** Clear architecture spanning multiple files or modules where a strong planner can delegate bounded, well-defined tasks to faster models or local oMLX models. Lock core data models and module interfaces—do not rely on persona prompts to keep bounded or local workers disciplined.
-- **Multi-Agent Orchestrated:** Large scope with cleanly separable subsystems suited for parallel workers and a verifier. Lock cross-agent seam contracts (shared schemas, API boundaries, state ownership) so parallel or local oMLX agents do not collide or drift.
+- **Multi-Agent Orchestrated:** Large scope with cleanly separable subsystems (typically 2–6 parallel workers plus a verifier) where parallel execution beats matched-budget solo execution. Lock cross-agent seam contracts—disjoint partitions, coverage-scoped negative reporting, and shared schemas—so parallel or local oMLX agents do not collide or drift.
 
 ### Phase 4: Right-Sized Handoff Spec
 
@@ -78,7 +83,10 @@ Run a brief **convergence check** first: if 1-3 high-leverage conceptual ambigui
 
 #### Include ONLY for Orchestrator or Multi-Agent Sizing
 
-- **Seam Contracts & Ownership Boundaries:** Explicit data schemas, API/event contracts, and subsystem boundaries that let parallel workers or context-bounded local oMLX models execute independently without interface drift.
+- **Seam Contracts & Ownership Boundaries:** Explicit data schemas, API/event contracts, and subsystem boundaries that let parallel workers or context-bounded local oMLX models execute independently without interface drift. For **Multi-Agent** specs, also lock three anti-failure invariants:
+  - **Disjoint Partition Ownership:** Assign non-overlapping initial slices/branches up front so identical workers do not collide on the first-listed item.
+  - **Coverage-Scoped Dead-End Reporting:** Require workers reporting a negative/exhausted result (*"not found"*, *"already checked"*) to state the exact scope inspected vs. unchecked remainder so peers never prematurely prune a live branch.
+  - **Max-of-Team Verified Outcome:** Anchor done criteria on verified artifacts passing objective gates rather than forcing parallel workers to re-solve independently and vote toward consensus.
 
 ## Output Contract
 
@@ -108,6 +116,7 @@ Keep the final handoff inside one copy-pasteable Markdown block (see [Worked Exa
 
 ## Seam Contracts & Ownership Boundaries *(Orchestrator / Multi-Agent ONLY)*
 - **[Boundary / Contract]:** [Explicit schema, interface, event shape, or state owner]
+- **[Multi-Agent Coordination Rules]:** Disjoint initial partitions | Coverage-scoped negative/dead-end reports | Verified artifact-level outcome (not consensus voting)
 
 ## Open Degrees of Freedom
 - [Implementation choice intentionally left to the agent after inspecting the live repo]
@@ -121,5 +130,6 @@ Keep the final handoff inside one copy-pasteable Markdown block (see [Worked Exa
 - **Do not micromanage the codebase.** Pre-build sparring has no access to the live repository, compiler errors, or runtime feedback. Never invent rigid file paths, exact line-level plans, or micro-tasks that belong to Antigravity's planning and execution loop.
 - **Do not bloat small ideas.** If an idea sizes as a Solo Agent task, emitting a massive multi-section architecture spec slows the agent down and creates false constraints. Keep Solo Agent specs tight (often under 1 page).
 - **Do not fake divergence.** Avoid presenting 4 minor variations of the same standard web app. Every Phase 1 option must differ structurally in architecture, interaction model, or underlying bet—and explicitly break at least one assumption from the user's opening pitch while staying fit to the reframed problem.
+- **Do not over-swarm coupled or small work.** Coordination overhead imposes a tax on tiny/solo tasks, private-information aggregation degrades exponentially as peer counts grow, and large parallel swarms lose token efficiency once independent search saturates. Prefer Solo Agent or a compact Orchestrator unless ~2–6 disjoint parallel workers clearly beat a matched-budget solo pass.
 - **Do not delegate via persona vibes.** Smaller, quantized, and local oMLX models show low persona reliability. For Orchestrator or Multi-Agent specs, enforce worker discipline through explicit **Seam Contracts, Hard Invariants, and Objective Done Criteria** rather than roleplay instructions (e.g., *"act as a senior DB engineer"*).
 - **Avoid ambiguous filler.** Replace words like "clean," "scalable," "robust," or "handle errors appropriately" with concrete behaviors or explicitly place them under Open Degrees of Freedom.

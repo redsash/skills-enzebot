@@ -21,8 +21,8 @@
       "files": [],
       "assertions": [
         "Dossier contains a comparison between WAL and WAL2 modes",
-        "Explicitly identifies that WAL2 is experimental / not in the default amalgamation build",
-        "Cites sqlite.org primary docs or source repository commits",
+        "Explicitly identifies that WAL2 is experimental / not in the default amalgamation build and cites the exact inspected version/scope backing that negative claim",
+        "Cites sqlite.org primary docs or source repository commits reconciled accurately in the Primary Source Reference Index with no dropped or misquoted anchors",
         "Structures findings with an executive brief, core mechanics, and next-turn exploration vectors"
       ]
     }

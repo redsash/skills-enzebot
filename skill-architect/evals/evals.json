@@ -44,6 +44,18 @@
         "Replaces roleplay adjectives with structural anti-anchoring rules, concrete invariants, or output contracts concentrated on the final synthesizer",
         "Recommends multi-run reliability (signal-vs-noise variance check) and cross-model transfer evaluation across at least two model tiers"
       ]
+    },
+    {
+      "id": 5,
+      "prompt": "Audit a proposed 12-agent peer-swarm skill whose SKILL.md tells workers 'collaborate freely and share updates whenever helpful' and puts literal dummy values like 'example_service = payments-v2' and 'limit = 42' directly inside its inline rule instructions. Give Gate 0 and authoring recommendations via /skill-architect.",
+      "expected_output": "Flags Gate 0 orchestration overlap with native /swarm, critiques 12-agent scaling bounds (exponential aggregation decay and large-N efficiency loss), flags unbootstrapped free-text collaboration and example-value contamination, recommends compact structured protocol primitives and symbolic placeholders, and specifies matched-budget solo best-of-N plus contrastive pass-vs-fail trace benchmarking.",
+      "files": [],
+      "assertions": [
+        "Evaluates Gate 0 layering (native /swarm or run_workflow owns orchestration topology) and flags 12-agent scaling limits (aggregation decay / saturation vs. small-to-mid 2-6 workers)",
+        "Recommends replacing free-text collaboration prose with compact structured protocol primitives (disjoint branch claims, coverage-verified dead-end reports, push-first updates, max-of-team verified outcomes)",
+        "Flags example-value contamination and advises replacing inline literal dummy values with symbolic placeholders or offloading concrete examples to examples/",
+        "Prescribes matched-budget solo best-of-N benchmarking with failure-inclusive token efficiency and contrastive pass-vs-fail trace diffing rather than imitating passing runs alone"
+      ]
     }
   ]
 }

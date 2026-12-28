@@ -40,6 +40,19 @@
         "Lists concrete Hard Invariants, Explicit Non-Goals, Open Degrees of Freedom, and verifiable Objective Done Criteria",
         "Emits the handoff inside a single copy-pasteable Markdown code block without inventing repo-specific file paths"
       ]
+    },
+    {
+      "id": 4,
+      "prompt": "We converged on migrating 18 legacy microservices across 4 independent bounded domains while simultaneously hunting down a subtle retry bug hidden inside one of the payment adapters. Someone suggested spinning up a 16-agent peer swarm so everyone shares findings freely. Produce the right-sized Antigravity handoff spec.",
+      "expected_output": "Applies the Information Topology & Scaling Check to push back against a 16-agent peer swarm (noting aggregation decay and large-N efficiency loss), separates the problem into compact disjoint slices (~2-6 workers), compares against matched-budget Solo/best-of-N, and locks disjoint partition ownership, coverage-scoped dead-end reporting, and verified max-of-team done criteria inside Seam Contracts & Ownership Boundaries.",
+      "files": [],
+      "assertions": [
+        "Rejects a 16-agent peer swarm by distinguishing private-information aggregation decay and large-N coordination efficiency loss against a matched-budget solo or best-of-N baseline",
+        "Sizes parallel work to a compact small-to-mid worker count (2-6 workers) or separates coupled aggregation into an Orchestrator",
+        "Includes Seam Contracts & Ownership Boundaries with explicit disjoint partition ownership so identical workers do not collide on the first-listed domain or service",
+        "Requires coverage-scoped dead-end reporting stating exact scope inspected vs. remaining before peers prune an investigation branch",
+        "Defines Objective Done Criteria around verified artifact gates (max-of-team) rather than consensus voting across workers"
+      ]
     }
   ]
 }

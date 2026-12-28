@@ -113,4 +113,5 @@ python3 skill-architect/scripts/validate_skill.py --all .
 ## Changelog & Research Notes
 
 - [`CHANGELOG.md`](./CHANGELOG.md): Release and milestone history, including research-driven skill updates.
+- [`docs/research/2026-12-28-arxiv-2611-08615-s3-swarm-rl.md`](./docs/research/2026-12-28-arxiv-2611-08615-s3-swarm-rl.md): Analysis, 12-skill audit, and Gate 0 verdict based on Jha et al. (2026), [*$s^3$: Simple Scaling of Swarms via Cooperative Multi-agent RL* (`arXiv:2611.08615v2`)](https://arxiv.org/html/2611.08615v2).
 - [`docs/research/2026-12-27-arxiv-2612-11008-persona-optimization.md`](./docs/research/2026-12-27-arxiv-2612-11008-persona-optimization.md): Analysis and 12-skill audit based on Makino & Sakai (2026), [*Optimizing LLM Personas for the Two-Agent Divergent Association Task* (`arXiv:2612.11008v1`)](https://arxiv.org/html/2612.11008v1).
