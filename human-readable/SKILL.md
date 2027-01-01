@@ -24,6 +24,10 @@ Working prose optimizes for completeness; human-facing prose optimizes for a rea
 - Any human-facing communication is being prepared for review: PR descriptions, proposals, project announcements, release notes, commit messages, or documentation.
 - **Do not use for**: Code restructuring or technical logic changes; focus strictly on prose quality.
 
+## Execution Posture
+- If `omlx` MCP tools exist, check `omlx_status` once; when `available: true`, optionally delegate single-pass de-slopping of long local drafts or files to `omlx_ask` (`role: "fast"`, `file_paths`, `bypass_cache: true`) guided by the Step 2 tic table and Step 3 invariants, then verify with Step 4 before returning.
+- If `omlx` is absent or returns `"available": false`, fall back immediately to the active/fast Gemini tier without retrying or debugging the local server.
+
 ---
 
 ## Workflow / Procedure

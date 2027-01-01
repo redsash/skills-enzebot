@@ -18,7 +18,7 @@ metadata:
 Conducts deep-dive investigations of technical domains, APIs, protocols, and architectural trade-offs against canonical primary sources. Compiles findings into a structured, progressive-disclosure Markdown dossier designed for rapid executive understanding and multi-turn iterative deep dives.
 
 > [!TIP]
-> Honor any user-specified model choice; otherwise resolve tiers at runtime from the harness tool schema (or `agy models` on Antigravity CLI when selecting a concrete CLI ID). Antigravity's built-in `research` subagent runs in an **offline read-only sandbox**—use it (or a fast tier) to ingest local repositories, PDFs, schemas, and logs without bloating main context, and reserve the active flagship/orchestrator model for cross-source synthesis and external primary-source lookups.
+> Honor any user-specified model choice; otherwise resolve tiers at runtime from the harness tool schema (or `agy models` on Antigravity CLI when selecting a concrete CLI ID). For Step 1 local corpus, PDF, or repository ingestion, check `omlx_status` once if `omlx` MCP tools exist: when `available: true`, prefer `omlx_search` (local embeddings + reranker) and `omlx_ask` / `omlx_batch` (`role: "fast"`, `file_paths`, `bypass_cache: true`) to keep raw local bytes out of cloud context, falling back immediately to Antigravity's offline read-only `research` subagent or fast Gemini tier if unavailable. Always reserve external primary-source lookups and final cross-source synthesis for the active flagship/orchestrator Gemini model.
 
 ---
 

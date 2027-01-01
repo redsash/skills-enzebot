@@ -27,6 +27,10 @@ A repository-enforced research journal engine designed to prevent context drift 
 - **Session Wrapping**: Storing generated artifacts in `outputs/`, raw references in `sources/`, and synthesizing final conclusions.
 - **Do not use for**: Ephemeral, one-off file edits that do not require historical documentation or multi-turn traceability.
 
+## Execution Posture
+- When summarizing heavy local files in `sources/` or `outputs/` or searching prior journal entries before updating `logs.md` or `prompts.json`, check `omlx_status` once if `omlx` MCP tools exist and prefer `omlx_ask` (`role: "fast"`, `file_paths`, `bypass_cache: true`) or `omlx_search` when `available: true`.
+- If `omlx` is absent or unavailable, fall back directly to the active/fast Gemini tier without debugging a missing local server.
+
 ---
 
 ## Repository Architecture

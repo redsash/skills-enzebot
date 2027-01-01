@@ -46,7 +46,7 @@ flowchart TD
     S4 -.->|Optional| P3["human-readable"]
 ```
 
-- **Execution Tiers**: Honor any user-specified model; otherwise resolve models at runtime from the harness tool schema (or `agy models` on Antigravity CLI when selecting a concrete CLI ID). Delegate script-heavy numerical stages (Stages 1–3) to the fastest available subagent tier (`flash` or fast-tier equivalent) and reserve a `deep`/`pro` tier (or `inherit` when already on a flagship/orchestrator model) for Stage 4 adversarial falsification—or run `scripts/run.py` end-to-end in a single turn.
+- **Execution Tiers**: Honor any user-specified model; otherwise resolve models at runtime from the harness tool schema (or `agy models` on Antigravity CLI when selecting a concrete CLI ID). When triaging large local backtest logs or raw CSV notes before running deterministic Stages 1–3, prefer `omlx_ask` (`role: "fast"`, `file_paths`, `bypass_cache: true`) if `omlx_status` returns `available: true`, falling back immediately to Gemini if unavailable. Delegate script-heavy numerical stages (Stages 1–3) to the fastest available subagent tier (`flash` or fast-tier equivalent) and reserve a `deep`/`pro` tier (or `inherit` when already on a flagship/orchestrator model) for Stage 4 adversarial falsification—or run `scripts/run.py` end-to-end in a single turn.
 - **Optional Skill Reuse**: Pair Stage 4 with `competing-hypothesis` to pit genuine edge against data snooping/latency, and optionally apply `human-readable` to executive audit summaries.
 
 ---

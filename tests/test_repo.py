@@ -1418,6 +1418,320 @@ class TestEngineeringLog(unittest.TestCase):
             self.assertIn("duplicate-work", enum_modes)
             self.assertIn("handoff-loss", enum_modes)
 
+    def test_distill_omlx_auto_success_and_model_selection(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        script = "engineering-log/scripts/eng_log.py"
+        captured_requests = []
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "store"
+            repo = Path(tmp) / "omlx-repo"
+            self._init_git_repo(repo)
+            run_py(script, ["init", "--dir", str(store)])
+
+            e1 = json.loads(
+                run_py(
+                    script,
+                    ["write", "--dir", str(store), "--cwd", str(repo), "--input", "-"],
+                    json.dumps({
+                        "title": "Initial OAuth flow",
+                        "summary": "Added PKCE login flow.",
+                        "project": "omlx-repo",
+                        "session_shape": "build",
+                        "outcome": "partial",
+                        "confidence": "verified",
+                        "shelf_life": "evergreen",
+                        "open_threads": ["Verify multi-tab refresh behavior"],
+                    }),
+                ).stdout
+            )["id"]
+
+            art = Path(tmp) / "session_notes.md"
+            art.write_text("# Notes\nFixed concurrent refresh race with single-flight lock.\n", encoding="utf-8")
+            run_py(
+                script,
+                ["hook", "--dir", str(store), "--mode", "artifact-bookmark"],
+                json.dumps({
+                    "cwd": str(repo),
+                    "artifact_path": str(art),
+                    "id": "omlx-art-1",
+                    "project": "omlx-repo",
+                }),
+            )
+
+            class _OmlxHandler(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    captured_requests.append({
+                        "method": "GET",
+                        "path": self.path,
+                        "auth": self.headers.get("Authorization"),
+                    })
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    models = {
+                        "data": [
+                            {"id": "Qwen3-Embedding-0.6B-4bit-DWQ"},
+                            {"id": "Qwen3-Reranker-0.6B"},
+                            {"id": "Qwen4-35B-A3B-Dflash2"},
+                            {"id": "Muse-Glimmer-1.5-30B-QAD-INT4-Vision-MLX"},
+                            {"id": "Qwen4-35B-A3B-oQ4h-mtp"},
+                        ]
+                    }
+                    self.wfile.write(json.dumps(models).encode("utf-8"))
+
+                def do_POST(self):
+                    length = int(self.headers.get("Content-Length", "0"))
+                    body = json.loads(self.rfile.read(length).decode("utf-8"))
+                    captured_requests.append({
+                        "method": "POST",
+                        "path": self.path,
+                        "auth": self.headers.get("Authorization"),
+                        "cache": self.headers.get("X-oMLX-Cache"),
+                        "body": body,
+                    })
+                    distill_obj = {
+                        "action": "log_entry",
+                        "entry": {
+                            "title": "Fix concurrent refresh race",
+                            "summary": "Added single-flight promise lock to stop refresh token reuse.",
+                            "project": "omlx-repo",
+                            "session_shape": "diagnostic",
+                            "outcome": "resolved",
+                            "confidence": "verified",
+                            "shelf_life": "evergreen",
+                            "verification": "automated-test",
+                            "metrics": {"friction": 3, "value": 5},
+                            "links": [{"rel": "builds_on", "target_id": e1}],
+                        },
+                        "follow_up_addenda": [
+                            {
+                                "target_id": e1,
+                                "note": "Verified multi-tab refresh behavior.",
+                                "closed_threads": ["Verify multi-tab refresh behavior"],
+                            }
+                        ],
+                    }
+                    resp = {
+                        "id": "chatcmpl-test",
+                        "model": body.get("model"),
+                        "choices": [{"message": {"role": "assistant", "content": json.dumps(distill_obj)}}],
+                    }
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps(resp).encode("utf-8"))
+
+                def log_message(self, fmt, *args):
+                    return
+
+            fail_agy = Path(tmp) / "fail_if_called_agy.py"
+            fail_agy.write_text("#!/usr/bin/env python3\nimport sys\nsys.exit(99)\n", encoding="utf-8")
+            fail_agy.chmod(0o755)
+
+            server = HTTPServer(("127.0.0.1", 0), _OmlxHandler)
+            port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                res = run_py(
+                    script,
+                    [
+                        "distill",
+                        "--dir", str(store),
+                        "--backend", "auto",
+                        "--omlx-url", f"http://127.0.0.1:{port}",
+                        "--agy-bin", str(fail_agy),
+                        "--min-age-minutes", "0",
+                    ],
+                )
+            finally:
+                server.shutdown()
+                server.server_close()
+
+            self.assertEqual(res.returncode, 0, res.stderr)
+            d_res = json.loads(res.stdout)
+            self.assertEqual(d_res["backend"], "auto")
+            self.assertTrue(d_res["omlx_available"])
+            self.assertEqual(d_res["omlx_model"], "Qwen4-35B-A3B-oQ4h-mtp")
+            self.assertEqual(d_res["fallback_count"], 0)
+            self.assertEqual(len(d_res["logged"]), 1)
+            self.assertEqual(d_res["logged"][0]["backend"], "omlx")
+            self.assertEqual(len(d_res["appended"]), 1)
+
+            post_reqs = [r for r in captured_requests if r["method"] == "POST"]
+            self.assertEqual(len(post_reqs), 1)
+            self.assertEqual(post_reqs[0]["cache"], "off")
+            self.assertIsNone(post_reqs[0]["auth"])
+            self.assertEqual(post_reqs[0]["body"]["model"], "Qwen4-35B-A3B-oQ4h-mtp")
+            self.assertEqual(post_reqs[0]["body"]["response_format"]["type"], "json_schema")
+            self.assertGreaterEqual(post_reqs[0]["body"]["max_tokens"], 4096)
+
+            entries = []
+            for lf in (store / "ledgers").glob("**/*.jsonl"):
+                for ln in lf.read_text(encoding="utf-8").splitlines():
+                    rec = json.loads(ln)
+                    if rec.get("record_type") == "entry":
+                        entries.append(rec)
+            omlx_entry = [x for x in entries if x["id"] == d_res["logged"][0]["entry_id"]][0]
+            self.assertEqual(omlx_entry["actor"]["harness"], "omlx-distill")
+            self.assertNotIn("Verify multi-tab refresh behavior", (store / "INDEX.md").read_text(encoding="utf-8"))
+            self.assertEqual(run_py(script, ["validate", "--dir", str(store)]).returncode, 0)
+
+    def test_distill_omlx_fallback_and_strict_mode(self):
+        import socket
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        script = "engineering-log/scripts/eng_log.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Path(tmp) / "store"
+            repo = Path(tmp) / "fb-repo"
+            self._init_git_repo(repo)
+            run_py(script, ["init", "--dir", str(store)])
+
+            mock_agy = Path(tmp) / "mock_agy_fb.py"
+            mock_agy.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json\n"
+                "print(json.dumps({'structured_output': {\n"
+                "  'action': 'log_entry',\n"
+                "  'entry': {\n"
+                "    'title': 'Fallback agy entry',\n"
+                "    'summary': 'Logged via agy fallback.',\n"
+                "    'project': 'fb-repo',\n"
+                "    'session_shape': 'build',\n"
+                "    'outcome': 'resolved'\n"
+                "  }\n"
+                "}}))\n",
+                encoding="utf-8",
+            )
+            mock_agy.chmod(0o755)
+
+            # Find an unused localhost port
+            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            sock.bind(("127.0.0.1", 0))
+            closed_port = sock.getsockname()[1]
+            sock.close()
+
+            # Case A: unreachable oMLX under --backend auto falls back to agy -p
+            art_a = Path(tmp) / "art_a.md"
+            art_a.write_text("# A\n", encoding="utf-8")
+            run_py(
+                script,
+                ["hook", "--dir", str(store), "--mode", "artifact-bookmark"],
+                json.dumps({"cwd": str(repo), "artifact_path": str(art_a), "id": "fb-art-a", "project": "fb-repo"}),
+            )
+            res_a = run_py(
+                script,
+                [
+                    "distill",
+                    "--dir", str(store),
+                    "--backend", "auto",
+                    "--omlx-url", f"http://127.0.0.1:{closed_port}",
+                    "--agy-bin", str(mock_agy),
+                    "--min-age-minutes", "0",
+                ],
+            )
+            self.assertEqual(res_a.returncode, 0, res_a.stderr)
+            d_a = json.loads(res_a.stdout)
+            self.assertFalse(d_a["omlx_available"])
+            self.assertEqual(len(d_a["logged"]), 1)
+            self.assertEqual(d_a["logged"][0]["backend"], "agy")
+
+            # Mock server returning schema-invalid enum
+            class _BadOmlxHandler(BaseHTTPRequestHandler):
+                def do_GET(self):
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps({"data": [{"id": "Qwen4-35B-A3B-oQ4h-mtp"}]}).encode("utf-8"))
+
+                def do_POST(self):
+                    length = int(self.headers.get("Content-Length", "0"))
+                    _ = self.rfile.read(length)
+                    bad_obj = {
+                        "action": "log_entry",
+                        "entry": {
+                            "title": "Bad",
+                            "summary": "Bad",
+                            "project": "fb-repo",
+                            "session_shape": "NOT_AN_ENUM",
+                            "outcome": "resolved",
+                        },
+                    }
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(json.dumps({
+                        "model": "Qwen4-35B-A3B-oQ4h-mtp",
+                        "choices": [{"message": {"role": "assistant", "content": json.dumps(bad_obj)}}],
+                    }).encode("utf-8"))
+
+                def log_message(self, fmt, *args):
+                    return
+
+            server = HTTPServer(("127.0.0.1", 0), _BadOmlxHandler)
+            bad_port = server.server_address[1]
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                # Case B: schema-invalid oMLX output under --backend auto falls back to agy -p
+                art_b = Path(tmp) / "art_b.md"
+                art_b.write_text("# B\n", encoding="utf-8")
+                run_py(
+                    script,
+                    ["hook", "--dir", str(store), "--mode", "artifact-bookmark"],
+                    json.dumps({"cwd": str(repo), "artifact_path": str(art_b), "id": "fb-art-b", "project": "fb-repo"}),
+                )
+                res_b = run_py(
+                    script,
+                    [
+                        "distill",
+                        "--dir", str(store),
+                        "--backend", "auto",
+                        "--omlx-url", f"http://127.0.0.1:{bad_port}",
+                        "--agy-bin", str(mock_agy),
+                        "--min-age-minutes", "0",
+                    ],
+                )
+                self.assertEqual(res_b.returncode, 0, res_b.stderr)
+                d_b = json.loads(res_b.stdout)
+                self.assertTrue(d_b["omlx_available"])
+                self.assertEqual(d_b["fallback_count"], 1)
+                self.assertEqual(len(d_b["logged"]), 1)
+                self.assertEqual(d_b["logged"][0]["backend"], "agy")
+
+                # Case C: strict --backend omlx does NOT fall back and records failed retry
+                art_c = Path(tmp) / "art_c.md"
+                art_c.write_text("# C\n", encoding="utf-8")
+                run_py(
+                    script,
+                    ["hook", "--dir", str(store), "--mode", "artifact-bookmark"],
+                    json.dumps({"cwd": str(repo), "artifact_path": str(art_c), "id": "fb-art-c", "project": "fb-repo"}),
+                )
+                res_c = run_py(
+                    script,
+                    [
+                        "distill",
+                        "--dir", str(store),
+                        "--backend", "omlx",
+                        "--omlx-url", f"http://127.0.0.1:{bad_port}",
+                        "--agy-bin", str(mock_agy),
+                        "--min-age-minutes", "0",
+                    ],
+                )
+                self.assertEqual(res_c.returncode, 0, res_c.stderr)
+                d_c = json.loads(res_c.stdout)
+                self.assertEqual(d_c["logged"], [])
+                self.assertEqual(len(d_c["failed"]), 1)
+                self.assertEqual(d_c["failed"][0]["retry_count"], 1)
+            finally:
+                server.shutdown()
+                server.server_close()
+
 
 class TestResearchJournaler(unittest.TestCase):
     def test_dry_run_templates_and_scrubbing(self):

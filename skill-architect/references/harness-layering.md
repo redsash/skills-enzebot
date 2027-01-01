@@ -58,9 +58,10 @@ metadata:
 When a skill recommends a model tier or delegates work to subagents/CLI invocations, resolve the concrete model at runtime rather than hardcoding model IDs:
 
 1. **Explicit User Instruction**: Always honor any model or effort level named by the user.
-2. **Zero-Cost Harness Introspection (0ms)**: Check portable subagent aliases (`inherit`, `flash_lite`, `flash`, `pro`) and concrete models already exposed in the active runtime's tool schema (or `swarm(action="models")` inside an active `/swarm`). Default to `inherit` unless delegating a clearly lighter or heavier stage.
-3. **On-Demand CLI Discovery**: When launching a headless CLI run or recording/selecting a concrete account-available model ID, run the host CLI's discovery command if installed (e.g., `agy models` on Antigravity CLI) rather than guessing static model names, and pick the strongest available model matching the skill's `model-tier` + `effort`.
-4. **Graceful Fallback**: If the harness does not expose model selection, proceed on the active session model and rely on deterministic scripts and verification gates.
+2. **Optional Local Inference First (Eligible Tasks Only)**: For `fast`-tier skills and bounded local subtasks (transcript/log/file summarization, single-pass prose cleanup, local semantic search, parallel boilerplate), check runtime availability once (e.g., `omlx` MCP `omlx_status` -> `available: true`, or CLI `--backend auto`). When available, offload locally using `file_paths`, `bypass_cache: true`, explicit schemas/invariants (never persona roleplay), and deterministic validation; when absent or invalid, fall back immediately to the matching Gemini/cloud tier without debugging a missing local server. Keep `deep` reasoning, multi-persona debate, adversarial falsification, spatial geometry, multi-file edits, and external web lookup on frontier cloud models.
+3. **Zero-Cost Harness Introspection (0ms)**: Check portable subagent aliases (`inherit`, `flash_lite`, `flash`, `pro`) and concrete models already exposed in the active runtime's tool schema (or `swarm(action="models")` inside an active `/swarm`). Default to `inherit` unless delegating a clearly lighter or heavier stage.
+4. **On-Demand CLI Discovery**: When launching a headless CLI run or recording/selecting a concrete account-available model ID, run the host CLI's discovery command if installed (e.g., `agy models` on Antigravity CLI) rather than guessing static model names, and pick the strongest available model matching the skill's `model-tier` + `effort`.
+5. **Graceful Fallback**: If the harness does not expose model selection, proceed on the active session model and rely on deterministic scripts and verification gates.
 
 ### Capability Tier Profiles
 

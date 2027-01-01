@@ -35,7 +35,7 @@ An epistemic flight recorder and cross-project second-brain capture engine. Dist
   - `python3 scripts/eng_log.py stats [--project X] [--since YYYY-MM-DD] [--format markdown]`
   - `python3 scripts/eng_log.py validate [--dir DIR]`
   - `python3 scripts/eng_log.py sync-rules [--project X] [--max-rules N] [--promote-ledger] [--dry-run]`
-  - `python3 scripts/eng_log.py distill [--id CONV_ID]... [--max-sessions N] [--min-age-minutes N] [--sync-rules] [--promote-ledger] [--notify-discord] [--dry-run]`
+  - `python3 scripts/eng_log.py distill [--id CONV_ID]... [--max-sessions N] [--min-age-minutes N] [--backend auto|omlx|agy] [--sync-rules] [--promote-ledger] [--notify-discord] [--dry-run]`
 
 *(Default store: `$ENGINEERING_LOG_DIR` or `~/engineering-log/`. Pass `--dir <path>` to target a repo-local or custom store.)*
 
@@ -116,7 +116,7 @@ Re-run without `--dry-run` (or use `append --id <ENTRY_ID>` when adding mileston
 - **Pending Session Catch-Up**: Run `eng_log.py hook --mode pending-list` and distill worthwhile bookmarked sessions, or delete dismissed `.json` stubs in `pending/`.
 - **Closed Self-Learning Loop (`agy-stop` → `distill` → `sync-rules` → adaptive `agy-start`)**:
   - Passive `Stop` hook (`eng_log.py hook --mode agy-stop`) bookmarks substantive sessions into `pending/` at zero LLM token cost, using `state/session_heads.json` (captured on `agy-start`) and `git_snapshot` to preserve exact single-turn commit ranges and avoid overnight git drift (workflows can enqueue dossiers via `eng_log.py hook --mode artifact-bookmark`).
-  - Scheduled `eng_log.py distill --max-sessions 5 --min-age-minutes 30 --sync-rules --promote-ledger` (or targeted `--id <CONV_ID>`) runs headless `agy -p` with `ENGINEERING_LOG_HOOK_SKIP=1`, cleans up ephemeral `agy -p` conversations via `agy conversations clean --yes`, closes resolved `open_threads`, skips trivial chats, and tracks processed IDs in `state/processed_convs.json`.
+  - Scheduled `eng_log.py distill --max-sessions 5 --min-age-minutes 30 --sync-rules --promote-ledger` (or targeted `--id <CONV_ID>`) defaults to `--backend auto`: it probes local oMLX first (`response_format: json_schema` + strict schema validation at zero cloud tokens) and automatically falls back to headless `agy -p` (with `ENGINEERING_LOG_HOOK_SKIP=1` and `agy conversations clean --yes` cleanup) when oMLX is unavailable or fails validation. It closes resolved `open_threads`, skips trivial chats, and tracks processed IDs in `state/processed_convs.json`.
   - `eng_log.py sync-rules --promote-ledger` graduates verified+evergreen or recurring non-hypothesis rules into managed `trigger: model_decision` files (`.agents/rules/engineering-log-guardrails.md`, `~/.gemini/config/rules/engineering-log-global-guardrails.md`) and `trigger: glob` files (`engineering-log-glob-*.md`, `engineering-log-global-glob-*.md`) up to `--max-rules` (default `25`) and `22 KB` per file, prunes rules whose source entries are superseded or ephemeral, and records `promoted_rules` addenda.
   - Adaptive `agy-start` records initial session `HEAD` into `state/session_heads.json`, injects ungraduated guardrails, dead-end traps, latest belief deltas, and fresh open threads with decay/cooldown (`state/recall_state.json`), skips internal `[AGY_CONVERSATIONS_DIGEST]` / `[engineering-log-distill]` prompts, and deduplicates against all managed rule files (both `model_decision` and `glob`).
 
@@ -125,7 +125,10 @@ Re-run without `--dry-run` (or use `append --id <ENTRY_ID>` when adding mileston
 ## Execution & Quota Posture
 
 - **Manual Boundary Trigger**: Invoke via `/engineering-log` at session or milestone boundaries for immediate capture; pair with the zero-token `SessionStart`, `Stop`, and `PostInvocation` hooks plus nightly `distill` in [Harness Hooks](references/harness-hooks.md).
-- **Model & Effort Tier**: Honor any user-specified model; otherwise default to the runtime's `fast` tier at `medium` effort (via harness tool schema or active session) and escalate to `standard`/`deep` tier for multi-hour, high-friction (`>= 4`) marathons needing deep belief-revision synthesis. Record the actual active model identifier in `actor.model` (discoverable from session context or `agy models` on Antigravity CLI).
+- **Local-First Model & Effort Posture**: Honor any user-specified model or backend.
+  - For headless `distill`, `--backend auto` probes local oMLX first and falls back to `agy -p`.
+  - For interactive `/engineering-log`, `pending/` catch-up, or semantic recall across `entries/`: check `omlx_status` once if `omlx` MCP tools exist; when `available: true`, prefer `omlx_ask` / `omlx_batch` (`role: "fast"`, `file_paths`, `bypass_cache: true`, `max_tokens >= 4096`) to summarize raw transcripts/diffs or pre-draft payloads locally and `omlx_search` over `entries/` for conceptual recall, then validate with `eng_log.py write --dry-run`.
+  - If `omlx` is unavailable or returns invalid output, fall back immediately to the runtime's `fast` tier at `medium` effort (without retrying or debugging the missing server), escalating to `standard`/`deep` for multi-hour, high-friction (`>= 4`) marathons needing deep belief-revision synthesis. Record the actual active model identifier in `actor.model` (discoverable from session context or `agy models` on Antigravity CLI).
 
 ---
 
