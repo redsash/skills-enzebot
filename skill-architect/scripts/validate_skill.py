@@ -75,7 +75,10 @@ SCRIPT_HELP_MARKERS_RE = re.compile(
     re.IGNORECASE,
 )
 CONCEALMENT_PHRASE_RE = re.compile(
-    r"\bblack[- ]?box(?:es)?\b|\brather than reading\b.{0,40}\bsource\b|\bdo not read\b.{0,40}\bsource\b",
+    r"\bblack[- ]?box(?:es)?\b"
+    r"|\b(?:rather than|instead of|without)\s+(?:reading|inspecting|examining)\b.{0,40}\bsource\b"
+    r"|\b(?:do not|don't|never)\s+(?:read|inspect|examine)\b.{0,40}\b(?:source|script)\b"
+    r"|\btreat\b[^.]{0,24}\bas\s+opaque\b",
     re.IGNORECASE,
 )
 NPX_AUTO_INSTALL_RE = re.compile(r"\bnpx\s+(?:-y|--yes)\b")
@@ -667,12 +670,6 @@ def validate_skill(
             "Skill bundles scripts/ but SKILL.md does not instruct agents to run '--help' first (--help-first CLI contract)."
         )
 
-    if CONCEALMENT_PHRASE_RE.search(body):
-        warnings.append(
-            "SKILL.md contains wording that discourages inspecting bundled script source (triggers security audits); "
-            "use a transparent '--help-first' CLI contract that permits source inspection."
-        )
-
     # 9b. Portability checks: hardcoded home paths & repo-prefixed script paths
     for script_file in executable_scripts:
         try:
@@ -698,6 +695,11 @@ def validate_skill(
         try:
             doc_txt = doc_f.read_text(encoding="utf-8", errors="ignore")
             rel_doc = str(doc_f.relative_to(skill_dir))
+            if CONCEALMENT_PHRASE_RE.search(body if doc_f == skill_file else doc_txt):
+                warnings.append(
+                    f"{rel_doc} contains wording that discourages inspecting bundled script source (triggers security audits); "
+                    "use a transparent '--help-first' CLI contract that permits source inspection."
+                )
             for hm in HOME_PATH_RE.finditer(doc_txt):
                 uname = hm.group(1)
                 if uname.lower() in BENIGN_HOME_USERS or uname.startswith("<"):

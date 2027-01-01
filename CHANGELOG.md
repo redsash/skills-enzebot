@@ -4,6 +4,23 @@ All notable changes to `skills-enzebot` are documented in this file. The format 
 
 ---
 
+## [2027-01-01] — Security Hardening vs. Snyk Audit (E004 / W011 / W013)
+
+Defense-in-depth follow-ups to the `d7d5977` remediation, driven by the skills.sh Snyk audit page (audited 2026-12-19 against a stale pre-fix snapshot). **E004 (CRITICAL, source-concealment wording)** was already resolved in `d7d5977` — the repo needs a skills.sh republish + re-audit to clear the badge. This entry adds script-level hardening for the two MEDIUM findings.
+
+### Added
+- `engineering-log/scripts/eng_log.py` — `_sanitize_untrusted_text()`, `_sanitize_untrusted_path()`, `_sanitize_untrusted_multiline()`, and `_sanitize_untrusted_value()` helpers (ANSI CSI/OSC escape sequence, C0/C1 control-character, Unicode bidi/tag control stripping, whitespace normalization, and length caps) applied to harvested repo/branch names, commit subjects, changed-file paths, `sem`/`inspect` fields, and `distill` raw `git log` evidence in `harvest_git_info()`, `harvest_code_semantics()`, `_build_git_context_from_stub()`, and `_compile_distill_evidence()` (W011).
+- Harvested blocks now carry provenance markers: `git.provenance == "untrusted-git-metadata"` and `code_semantics.{sem,inspect}.provenance == "untrusted-code-semantics"`, so downstream agents can distinguish third-party metadata from agent-authored content (W011).
+- `sync-rules` output field `global_home_writes` listing every managed rule file actually created, updated, or pruned under resolved `$HOME` (`dry_run=False`) (W013).
+- `tests/test_repo.py` — `TestSecurityHardening`: concealment-lint variant and `references/` coverage, untrusted-git-metadata/distill/`inspect` sanitization + provenance assertions against ANSI CSI/bidi/tag payloads, and `HOME`-isolated `sync-rules` tests covering the missing-dir skip gate as well as `--dry-run`, create, and prune tracking in `global_home_writes`.
+
+### Changed
+- **`engineering-log`**: `sync-rules` (and `distill --sync-rules`) now sync global (`~/.gemini/config/rules`) guardrails **only when that directory already exists**; a fresh global config tree requires the explicit `--global-rules-dir DIR` opt-in. Skips are reported as `skipped_global_dir_missing` file actions (W013).
+- **`skill-architect`**: Extended `CONCEALMENT_PHRASE_RE` in `scripts/validate_skill.py` to catch concealment variants beyond the original "black box" phrasing ("instead of/without reading|inspecting|examining source", "do not|never read|inspect|examine source|script", "treat … as opaque") across `SKILL.md`, `references/*.md`, and `examples/*.md` so E004-class regressions stay CI-blocked.
+- **`engineering-log` docs**: `SKILL.md` (Untrusted Input gotcha now documents script-level sanitization + provenance; sync-rules mode documents the global-dir gate and `global_home_writes`), `references/harness-hooks.md` (nightly distillation section documents the global gate).
+
+---
+
 ## [2026-12-28] — Research-Driven Skill Improvements (`arXiv:2611.08615v2`)
 
 Applied empirical multi-agent coordination, scaling, failure-mode, and matched-budget evaluation findings from **Jha et al. (UW / Ai2, Dec 2026)**, *$s^3$: Simple Scaling of Swarms via Cooperative Multi-agent RL* ([HTML](https://arxiv.org/html/2611.08615v2) | [Abstract](https://arxiv.org/abs/2611.08615)).

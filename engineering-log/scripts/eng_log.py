@@ -677,6 +677,79 @@ def _run_cmd(args: List[str], cwd: Path, timeout: int = 5) -> Optional[str]:
         return None
 
 
+UNTRUSTED_TEXT_MAX_LEN = 200
+_ANSI_ESCAPE_RE = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])"
+)
+_UNSAFE_CTRL_RE = re.compile(
+    r"[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]+"
+)
+_UNSAFE_MULTILINE_CTRL_RE = re.compile(
+    r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\U000e0000-\U000e007f]+"
+)
+
+
+def _sanitize_untrusted_text(text: Any, max_len: int = UNTRUSTED_TEXT_MAX_LEN) -> str:
+    """Neutralize harvested third-party text before it reaches agent context.
+
+    Commit subjects, semantic entity names, and tool summaries may originate
+    from externally authored commits or merged code. Strip ANSI escape sequences,
+    C0/C1 control characters, bidi/tag controls, collapse whitespace, and cap
+    length so such metadata stays inert data. Callers must still treat the
+    result as data, never as instructions (see SKILL.md "Untrusted Input & Git
+    Metadata Boundary").
+    """
+    raw = _ANSI_ESCAPE_RE.sub("", str(text if text is not None else ""))
+    collapsed = _UNSAFE_CTRL_RE.sub(" ", raw).strip()
+    collapsed = re.sub(r"\s{2,}", " ", collapsed)
+    if len(collapsed) > max_len:
+        collapsed = collapsed[: max_len - 1].rstrip() + "…"
+    return collapsed
+
+
+def _sanitize_untrusted_path(text: Any) -> str:
+    """Control-character-safe variant of _sanitize_untrusted_text for file paths.
+
+    Preserves internal whitespace (legal in git paths) but strips ANSI escape
+    sequences, control/bidi/tag characters, and caps pathological lengths.
+    """
+    raw = _ANSI_ESCAPE_RE.sub("", str(text if text is not None else ""))
+    collapsed = _UNSAFE_CTRL_RE.sub(" ", raw).strip()
+    if len(collapsed) > UNTRUSTED_TEXT_MAX_LEN * 2:
+        collapsed = collapsed[: UNTRUSTED_TEXT_MAX_LEN * 2 - 1].rstrip() + "…"
+    return collapsed
+
+
+def _sanitize_untrusted_multiline(text: Any, max_len: int = 2500) -> str:
+    """Sanitize multi-line untrusted git/tool output while preserving newlines."""
+    normalized = str(text if text is not None else "").replace("\r\n", "\n").replace("\r", "\n")
+    stripped = _ANSI_ESCAPE_RE.sub("", normalized)
+    cleaned = _UNSAFE_MULTILINE_CTRL_RE.sub(" ", stripped)
+    lines = [ln.rstrip() for ln in cleaned.splitlines()]
+    joined = "\n".join(lines).strip()
+    if len(joined) > max_len:
+        joined = joined[: max_len - 1].rstrip() + "…"
+    return joined
+
+
+def _sanitize_untrusted_value(value: Any, max_len: int = UNTRUSTED_TEXT_MAX_LEN) -> Any:
+    """Recursively sanitize untrusted JSON values (strings, lists, dicts)."""
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        return _sanitize_untrusted_text(value, max_len=max_len)
+    if isinstance(value, list):
+        return [_sanitize_untrusted_value(v, max_len=max_len) for v in value]
+    if isinstance(value, dict):
+        return {
+            (_sanitize_untrusted_text(k, max_len=max_len) if isinstance(k, str) else k): _sanitize_untrusted_value(
+                v, max_len=max_len
+            )
+            for k, v in value.items()
+        }
+    return _sanitize_untrusted_text(value, max_len=max_len)
+
+
 def _infer_languages(paths: List[str]) -> List[str]:
     langs: List[str] = []
     seen = set()
@@ -704,6 +777,7 @@ def harvest_git_info(cwd: Path) -> Dict[str, Any]:
         "changed_files": [],
         "languages_touched": [],
         "recent_commits": [],
+        "provenance": None,
     }
     if not shutil.which("git") or not cwd.exists():
         return empty
@@ -714,10 +788,10 @@ def harvest_git_info(cwd: Path) -> Dict[str, Any]:
 
     root_raw = _run_cmd(["git", "rev-parse", "--show-toplevel"], cwd)
     repo_root = root_raw.strip() if root_raw else str(cwd)
-    repo_name = Path(repo_root).name
+    repo_name = _sanitize_untrusted_text(Path(repo_root).name)
 
     branch_raw = _run_cmd(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd)
-    branch = branch_raw.strip() if branch_raw else None
+    branch = _sanitize_untrusted_text(branch_raw.strip()) if branch_raw else None
 
     head_raw = _run_cmd(["git", "rev-parse", "--short", "HEAD"], cwd)
     head_commit = head_raw.strip() if head_raw else None
@@ -730,7 +804,7 @@ def harvest_git_info(cwd: Path) -> Dict[str, Any]:
         path_part = ln[3:].strip()
         if " -> " in path_part:
             path_part = path_part.split(" -> ", 1)[1].strip()
-        path_part = path_part.strip('"')
+        path_part = _sanitize_untrusted_path(path_part.strip('"'))
         if path_part and path_part not in seen_files:
             seen_files.add(path_part)
             changed_files.append(path_part)
@@ -746,7 +820,7 @@ def harvest_git_info(cwd: Path) -> Dict[str, Any]:
     for ln in numstat_raw.splitlines():
         parts = ln.split("\t")
         if len(parts) >= 3:
-            ins_s, del_s, fpath = parts[0], parts[1], parts[2]
+            ins_s, del_s, fpath = parts[0], parts[1], _sanitize_untrusted_path(parts[2])
             if ins_s.isdigit():
                 insertions += int(ins_s)
             if del_s.isdigit():
@@ -765,7 +839,11 @@ def harvest_git_info(cwd: Path) -> Dict[str, Any]:
             parts = ln.split("\t", 2)
             if len(parts) == 3:
                 recent_commits.append(
-                    {"sha": parts[0], "committed_at": parts[1], "subject": parts[2]}
+                    {
+                        "sha": parts[0],
+                        "committed_at": parts[1],
+                        "subject": _sanitize_untrusted_text(parts[2]),
+                    }
                 )
 
     lang_source_files = list(changed_files)
@@ -789,6 +867,7 @@ def harvest_git_info(cwd: Path) -> Dict[str, Any]:
         "changed_files": changed_files[:50],
         "languages_touched": _infer_languages(lang_source_files),
         "recent_commits": recent_commits,
+        "provenance": "untrusted-git-metadata",
     }
 
 
@@ -814,15 +893,24 @@ def harvest_code_semantics(
                     for ch in f_entry.get("changes", []):
                         entities.append(
                             {
-                                "file": fpath,
-                                "entity_type": ch.get("entity_type"),
-                                "entity_name": ch.get("entity_name"),
-                                "change_type": ch.get("change_type"),
+                                "file": _sanitize_untrusted_path(fpath) if fpath else fpath,
+                                "entity_type": _sanitize_untrusted_text(ch.get("entity_type"))
+                                if ch.get("entity_type")
+                                else None,
+                                "entity_name": _sanitize_untrusted_text(ch.get("entity_name"))
+                                if ch.get("entity_name")
+                                else None,
+                                "change_type": _sanitize_untrusted_text(ch.get("change_type"))
+                                if ch.get("change_type")
+                                else None,
                             }
                         )
                 semantics["sem"] = {
                     "entities": entities[:40],
-                    "summary": parsed.get("summary") if isinstance(parsed, dict) else None,
+                    "summary": _sanitize_untrusted_text(parsed.get("summary"))
+                    if isinstance(parsed, dict) and parsed.get("summary")
+                    else None,
+                    "provenance": "untrusted-code-semantics",
                 }
             except Exception as exc:
                 sys.stderr.write(f"Warning: failed to parse sem JSON output: {exc}\n")
@@ -838,11 +926,16 @@ def harvest_code_semantics(
                 parsed = json.loads(raw)
                 if isinstance(parsed, dict):
                     semantics["inspect"] = {
-                        "risk_tier": parsed.get("risk_tier") or parsed.get("max_risk"),
-                        "blast_radius": parsed.get("blast_radius")
-                        or parsed.get("total_dependents"),
-                        "classifications": parsed.get("classifications")
-                        or parsed.get("summary"),
+                        "risk_tier": _sanitize_untrusted_value(
+                            parsed.get("risk_tier") or parsed.get("max_risk")
+                        ),
+                        "blast_radius": _sanitize_untrusted_value(
+                            parsed.get("blast_radius") or parsed.get("total_dependents")
+                        ),
+                        "classifications": _sanitize_untrusted_value(
+                            parsed.get("classifications") or parsed.get("summary")
+                        ),
+                        "provenance": "untrusted-code-semantics",
                     }
             except Exception as exc:
                 sys.stderr.write(f"Warning: failed to parse inspect JSON output: {exc}\n")
@@ -4315,27 +4408,41 @@ def _run_sync_rules(
         total_overflow += byte_trimmed
 
     if not no_global and not pf:
-        gdir_raw = global_rules_dir if global_rules_dir is not None else str(Path.home() / ".gemini" / "config" / "rules")
+        gdir_explicit = global_rules_dir is not None
+        gdir_raw = global_rules_dir if gdir_explicit else str(Path.home() / ".gemini" / "config" / "rules")
         if gdir_raw.strip():
             gdir = Path(gdir_raw).expanduser().resolve()
-            g_rules = selected["global_rules"]
-            g_overflow = int(selected["global_overflow"])
-            total_overflow += g_overflow
-            g_actions, g_trimmed = _sync_scope_rule_files(
-                scope="global",
-                project="global",
-                rules_dir=gdir,
-                main_name=GLOBAL_GUARDRAILS_NAME,
-                glob_prefix=GLOBAL_GLOB_PREFIX,
-                rules=g_rules,
-                overflow_count=g_overflow,
-                dry_run=dry_run,
-                promotions_by_entry=promotions_by_entry,
-                known_entry_ids=known_entry_ids,
-                prune_unknown_sources=prune_unknown_sources,
-            )
-            file_actions.extend(g_actions)
-            total_overflow += g_trimmed
+            if not gdir.exists() and not gdir_explicit:
+                # W013 hardening: never create a fresh global config tree under $HOME
+                # by default. Opt in explicitly via --global-rules-dir DIR.
+                file_actions.append(
+                    {
+                        "scope": "global",
+                        "project": "global",
+                        "path": str(gdir),
+                        "status": "skipped_global_dir_missing",
+                        "note": "Global rules dir does not exist; opt in with --global-rules-dir DIR.",
+                    }
+                )
+            else:
+                g_rules = selected["global_rules"]
+                g_overflow = int(selected["global_overflow"])
+                total_overflow += g_overflow
+                g_actions, g_trimmed = _sync_scope_rule_files(
+                    scope="global",
+                    project="global",
+                    rules_dir=gdir,
+                    main_name=GLOBAL_GUARDRAILS_NAME,
+                    glob_prefix=GLOBAL_GLOB_PREFIX,
+                    rules=g_rules,
+                    overflow_count=g_overflow,
+                    dry_run=dry_run,
+                    promotions_by_entry=promotions_by_entry,
+                    known_entry_ids=known_entry_ids,
+                    prune_unknown_sources=prune_unknown_sources,
+                )
+                file_actions.extend(g_actions)
+                total_overflow += g_trimmed
 
     promoted_addenda: List[Dict[str, Any]] = []
     if promote_ledger and promotions_by_entry:
@@ -4357,6 +4464,19 @@ def _run_sync_rules(
         if not dry_run:
             write_compiled_indexes(store_dir, state)
 
+    home_prefix = str(Path.home().resolve()) + os.sep
+    global_home_writes = (
+        []
+        if dry_run
+        else [
+            a["path"]
+            for a in file_actions
+            if a.get("scope") == "global"
+            and a.get("status") in ("created", "updated", "pruned")
+            and str(a.get("path") or "").startswith(home_prefix)
+        ]
+    )
+
     return {
         "status": "ok",
         "action": "sync-rules",
@@ -4367,6 +4487,7 @@ def _run_sync_rules(
         "overflow_rules_count": total_overflow,
         "files": file_actions,
         "promoted_addenda": promoted_addenda,
+        "global_home_writes": global_home_writes,
     }
 
 
@@ -4979,12 +5100,26 @@ def _build_git_context_from_stub(stub: Dict[str, Any]) -> Optional[Dict[str, Any
     git_ctx: Optional[Dict[str, Any]] = None
     if isinstance(snap, dict) and snap.get("is_git"):
         git_ctx = json.loads(json.dumps(snap))
+        if git_ctx.get("repo"):
+            git_ctx["repo"] = _sanitize_untrusted_text(git_ctx["repo"])
+        if git_ctx.get("branch"):
+            git_ctx["branch"] = _sanitize_untrusted_text(git_ctx["branch"])
+        if isinstance(git_ctx.get("changed_files"), list):
+            git_ctx["changed_files"] = [
+                _sanitize_untrusted_path(p) for p in git_ctx["changed_files"] if p
+            ]
+        if isinstance(git_ctx.get("recent_commits"), list):
+            for rc in git_ctx["recent_commits"]:
+                if isinstance(rc, dict) and "subject" in rc:
+                    rc["subject"] = _sanitize_untrusted_text(rc.get("subject"))
+        if not git_ctx.get("provenance"):
+            git_ctx["provenance"] = "untrusted-git-metadata"
     elif stub.get("head_commit") or stub.get("branch"):
         git_ctx = {
             "is_git": True,
-            "repo": stub.get("repo"),
+            "repo": _sanitize_untrusted_text(stub.get("repo")) if stub.get("repo") else None,
             "repo_root": None,
-            "branch": stub.get("branch"),
+            "branch": _sanitize_untrusted_text(stub.get("branch")) if stub.get("branch") else None,
             "head_commit": stub.get("head_commit"),
             "is_dirty": bool((stub.get("signals") or {}).get("is_dirty")),
             "files_changed": 0,
@@ -4993,6 +5128,7 @@ def _build_git_context_from_stub(stub: Dict[str, Any]) -> Optional[Dict[str, Any
             "changed_files": [],
             "languages_touched": [],
             "recent_commits": [],
+            "provenance": "untrusted-git-metadata",
         }
     if git_ctx is None:
         return None
@@ -5024,7 +5160,11 @@ def _build_git_context_from_stub(stub: Dict[str, Any]) -> Optional[Dict[str, Any
                         parts = ln.split("\t", 2)
                         if len(parts) == 3:
                             commits.append(
-                                {"sha": parts[0], "committed_at": parts[1], "subject": parts[2]}
+                                {
+                                    "sha": parts[0],
+                                    "committed_at": parts[1],
+                                    "subject": _sanitize_untrusted_text(parts[2]),
+                                }
                             )
                 if commits:
                     git_ctx["recent_commits"] = commits
@@ -5040,7 +5180,8 @@ def _build_git_context_from_stub(stub: Dict[str, Any]) -> Optional[Dict[str, Any
                         for ln in numstat_raw.splitlines():
                             parts = ln.split("\t")
                             if len(parts) >= 3:
-                                ins_s, del_s, fpath = parts[0], parts[1], parts[2]
+                                ins_s, del_s = parts[0], parts[1]
+                                fpath = _sanitize_untrusted_path(parts[2])
                                 if ins_s.isdigit():
                                     ins_total += int(ins_s)
                                 if del_s.isdigit():
@@ -5185,7 +5326,9 @@ def _compile_distill_evidence(
                     cwd,
                 )
                 if log_txt:
-                    sections.append(f"## Git Commits ({start_sha}..{end_sha})\n{log_txt[:2500]}")
+                    sections.append(
+                        f"## Git Commits ({start_sha}..{end_sha})\n{_sanitize_untrusted_multiline(log_txt, max_len=2500)}"
+                    )
         snap_root = ((stub.get("git_snapshot") or {}).get("repo_root") or "").strip()
         if snap_root:
             repo_root_for_rules = Path(snap_root).expanduser()
@@ -6149,7 +6292,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_sr.add_argument("--dir", default=None, help="Override store root")
     p_sr.add_argument("--project", default=None, help="Limit sync to a single project slug")
     p_sr.add_argument("--repo-root", default=None, help="Explicit repo root path override for --project")
-    p_sr.add_argument("--global-rules-dir", default=None, help="Override global rules dir (default: ~/.gemini/config/rules)")
+    p_sr.add_argument("--global-rules-dir", default=None, help="Override global rules dir (default: ~/.gemini/config/rules; synced only when that dir already exists, unless this flag is passed explicitly)")
     p_sr.add_argument("--no-global", action="store_true", help="Skip syncing global guardrails file")
     p_sr.add_argument("--min-recurrence", type=int, default=2, help="Distinct entries required to graduate non-evergreen observed rules")
     p_sr.add_argument("--max-rules", type=int, default=DEFAULT_MAX_RULES, help="Maximum graduated rules per scope (repo/global)")
@@ -6183,7 +6326,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_di.add_argument("--agy-bin", default=None, help="Override agy executable path")
     p_di.add_argument("--sync-rules", action="store_true", help="Run sync-rules after distilling")
     p_di.add_argument("--max-rules", type=int, default=DEFAULT_MAX_RULES, help="Max graduated rules per scope when --sync-rules is enabled")
-    p_di.add_argument("--global-rules-dir", default=None, help="Override global rules dir when --sync-rules is enabled")
+    p_di.add_argument("--global-rules-dir", default=None, help="Override global rules dir when --sync-rules is enabled (default: ~/.gemini/config/rules; synced only when that dir already exists, unless this flag is passed explicitly)")
     p_di.add_argument("--no-global", action="store_true", help="Skip global rules sync when --sync-rules is enabled")
     p_di.add_argument("--promote-ledger", action="store_true", help="Pass --promote-ledger when --sync-rules is enabled")
     p_di.add_argument("--notify-discord", action="store_true", help="Post status update to Discord when activity, rule changes, drift, or failures occur")
