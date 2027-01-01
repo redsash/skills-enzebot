@@ -3,3 +3,4 @@ __pycache__/
 *.pyo
 .DS_Store
 *.tmp
+.agents/rules/engineering-log-*.md
